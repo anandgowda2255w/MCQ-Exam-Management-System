@@ -1,4 +1,6 @@
-# Assessment Hub
+# MCQ Exam Management System
+
+試験管理システム（MCQ管理プラットフォーム）
 
 An online multiple-choice exam system. Teachers write questions and build exams, an admin approves them, and students take them against a countdown and see their results.
 
