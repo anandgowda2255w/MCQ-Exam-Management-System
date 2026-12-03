@@ -1,140 +1,195 @@
-import React, { useState, useEffect } from 'react';
-import { useParams, useNavigate, Navigate } from 'react-router-dom';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
+import { useParams, useNavigate, useLocation, Navigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
-import { useData } from '../context/DataContext';
+import { api, ApiError, ApiExamDetail } from '../lib/api';
 import Navbar from '../components/Navbar';
+
+type Answers = Record<string, number>;
+
+const loadAnswers = (key: string): Answers => {
+  try {
+    return JSON.parse(localStorage.getItem(key) || '{}') || {};
+  } catch {
+    return {};
+  }
+};
+
+const formatTime = (s: number) =>
+  [Math.floor(s / 3600), Math.floor(s / 60) % 60, s % 60]
+    .filter((part, i) => i > 0 || part > 0)
+    .map(part => part.toString().padStart(2, '0'))
+    .join(':');
+
+const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) => (
+  <div className="app-container">
+    <Navbar />
+    <div className="page-container">{children}</div>
+  </div>
+);
 
 const ExamPage: React.FC = () => {
   const { examId } = useParams<{ examId: string }>();
   const { user } = useAuth();
-  const { exams, questions, attempts, addAttempt } = useData();
-  const navigate = useNavigate();
+  const location = useLocation();
 
-  const exam = exams.find(e => e.id === examId);
-  const alreadyAttempted = attempts.some(a => a.examId === examId && a.studentId === user?.id);
+  // After signing in, the login page sends the student back to this exam
+  if (!user) return <Navigate to="/" state={{ from: location.pathname }} replace />;
 
-  const [answers, setAnswers] = useState<Record<string, number>>({});
-  const [timeLeft, setTimeLeft] = useState(0);
-  const [submitted, setSubmitted] = useState(false);
+  return <ExamLoader key={`${user.id}:${examId}`} examId={examId!} userId={user.id} isStudent={user.role === 'student'} />;
+};
+
+const ExamLoader: React.FC<{ examId: string; userId: string; isStudent: boolean }> = ({ examId, userId, isStudent }) => {
+  const [exam, setExam] = useState<ApiExamDetail | null>(null);
+  const [clockOffset, setClockOffset] = useState(0);
+  const [error, setError] = useState('');
+
+  const load = useCallback(async () => {
+    try {
+      const data = await api.getExam(examId);
+      setClockOffset(new Date(data.serverTime).getTime() - Date.now());
+      setExam(data);
+      setError('');
+    } catch (e) {
+      setError((e as Error).message);
+    }
+  }, [examId]);
+
+  useEffect(() => { load(); }, [load]);
+
+  if (error) {
+    return <Layout><div className="empty-state"><h3>{error}</h3><button className="btn btn-outline" onClick={load}>Try again</button></div></Layout>;
+  }
+  if (!exam) return <Layout><div className="empty-state"><h3>Loading exam…</h3></div></Layout>;
+  if (exam.attempt || !isStudent) return <ExamReview exam={exam} />;
+  return <ExamForm exam={exam} clockOffset={clockOffset} storageKey={`answers:${userId}:${examId}`} onSubmitted={load} />;
+};
+
+const ExamForm: React.FC<{
+  exam: ApiExamDetail;
+  clockOffset: number;
+  storageKey: string;
+  onSubmitted: () => Promise<void>;
+}> = ({ exam, clockOffset, storageKey, onSubmitted }) => {
+  const secondsLeft = useCallback(
+    () => Math.max(0, Math.floor((new Date(exam.expiryTime).getTime() - Date.now() - clockOffset) / 1000)),
+    [exam.expiryTime, clockOffset],
+  );
+
+  const [answers, setAnswers] = useState<Answers>(() => loadAnswers(storageKey));
+  const [timeLeft, setTimeLeft] = useState(secondsLeft);
+  const [submitting, setSubmitting] = useState(false);
+  const [error, setError] = useState('');
+  const inFlight = useRef(false);
+  const autoSubmitted = useRef(false);
+
+  const choose = (questionId: string, option: number) => {
+    const next = { ...answers, [questionId]: option };
+    setAnswers(next);
+    localStorage.setItem(storageKey, JSON.stringify(next));
+  };
+
+  const submit = useCallback(async () => {
+    if (inFlight.current) return;
+    inFlight.current = true;
+    setSubmitting(true);
+    setError('');
+    try {
+      await api.submitAttempt(exam._id, answers).catch(e => {
+        // 409: an earlier try did reach the server, so just show the result
+        if (!(e instanceof ApiError && e.status === 409)) throw e;
+      });
+      localStorage.removeItem(storageKey);
+      await onSubmitted();
+    } catch (e) {
+      setError(`Not submitted: ${(e as Error).message}. Your answers are saved on this device.`);
+    } finally {
+      inFlight.current = false;
+      setSubmitting(false);
+    }
+  }, [exam._id, answers, storageKey, onSubmitted]);
 
   useEffect(() => {
-    if (!exam) return;
-    const expiry = new Date(exam.expiryTime).getTime();
-    const update = () => {
-      const diff = Math.max(0, Math.floor((expiry - Date.now()) / 1000));
-      setTimeLeft(diff);
-      if (diff === 0 && !submitted) handleSubmit();
-    };
-    update();
-    const interval = setInterval(update, 1000);
+    const interval = setInterval(() => setTimeLeft(secondsLeft()), 1000);
     return () => clearInterval(interval);
-  }, [exam, submitted]);
+  }, [secondsLeft]);
 
-  if (!user) return <Navigate to="/" />;
-  if (!exam) return <div className="app-container"><Navbar /><div className="page-container"><div className="empty-state"><h3>Exam not found</h3></div></div></div>;
-  if (exam.status !== 'approved') return <div className="app-container"><Navbar /><div className="page-container"><div className="empty-state"><h3>This exam is not available</h3></div></div></div>;
+  useEffect(() => {
+    if (timeLeft > 0 || autoSubmitted.current) return;
+    autoSubmitted.current = true;
+    submit();
+  }, [timeLeft, submit]);
 
-  const examQuestions = exam.questionIds.map(id => questions.find(q => q.id === id)).filter(Boolean);
+  const total = exam.questionIds.length;
+  const answered = exam.questionIds.filter(q => answers[q._id] !== undefined).length;
 
-  const formatTime = (s: number) => {
-    const m = Math.floor(s / 60);
-    const sec = s % 60;
-    return `${m.toString().padStart(2, '0')}:${sec.toString().padStart(2, '0')}`;
-  };
+  return (
+    <Layout>
+      <div className="exam-header">
+        <div>
+          <h1 style={{ fontSize: '1.25rem', fontWeight: 700, margin: 0 }}>{exam.title}</h1>
+          <span style={{ fontSize: '0.85rem', color: 'hsl(var(--muted-foreground))' }}>{answered} of {total} answered</span>
+        </div>
+        <div className="exam-timer">⏱ {formatTime(timeLeft)}</div>
+      </div>
 
-  const handleSubmit = () => {
-    if (submitted) return;
-    setSubmitted(true);
-    let score = 0;
-    examQuestions.forEach(q => {
-      if (q && answers[q.id] === q.correctIndex) score++;
-    });
-    addAttempt({
-      examId: exam.id,
-      studentId: user.id,
-      answers,
-      score,
-      total: examQuestions.length,
-      submittedAt: new Date().toISOString(),
-    });
-  };
+      {exam.questionIds.map((q, i) => (
+        <div key={q._id} className="question-card">
+          <div className="question-text">Q{i + 1}. {q.question}</div>
+          {q.options.map((opt, oi) => (
+            <label key={oi} className={`option-label ${answers[q._id] === oi ? 'selected' : ''}`}>
+              <input type="radio" name={q._id} className="option-radio" checked={answers[q._id] === oi} disabled={submitting || timeLeft === 0} onChange={() => choose(q._id, oi)} />
+              <span>{String.fromCharCode(65 + oi)}. {opt}</span>
+            </label>
+          ))}
+        </div>
+      ))}
 
-  if (alreadyAttempted || submitted) {
-    const attempt = attempts.find(a => a.examId === examId && a.studentId === user.id);
-    const finalAnswers = attempt?.answers || answers;
-    const finalScore = attempt?.score ?? examQuestions.filter(q => q && finalAnswers[q.id] === q.correctIndex).length;
-    const pct = Math.round((finalScore / examQuestions.length) * 100);
+      {error && <div className="login-error" role="alert">{error}</div>}
+      <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: '1rem' }}>
+        <button className="btn btn-primary btn-lg" onClick={submit} disabled={submitting}>
+          {submitting ? 'Submitting…' : 'Submit Exam'}
+        </button>
+      </div>
+    </Layout>
+  );
+};
 
-    return (
-      <div className="app-container">
-        <Navbar />
-        <div className="page-container">
-          <h1 className="section-title">Result: {exam.title}</h1>
-          <div className="stats-grid">
-            <div className="stat-card"><div className="stat-value">{finalScore}/{examQuestions.length}</div><div className="stat-label">Score</div></div>
-            <div className={`stat-card ${pct >= 70 ? 'accent' : pct >= 40 ? 'warn' : 'danger'}`}>
-              <div className="stat-value">{pct}%</div><div className="stat-label">Percentage</div>
-            </div>
+// A student's result, or a preview with the answers for teachers and admins
+const ExamReview: React.FC<{ exam: ApiExamDetail }> = ({ exam }) => {
+  const navigate = useNavigate();
+  const { attempt } = exam;
+  const pct = attempt ? Math.round((attempt.score / attempt.total) * 100) : 0;
+
+  return (
+    <Layout>
+      <h1 className="section-title">{attempt ? 'Result' : 'Preview'}: {exam.title}</h1>
+      {attempt && (
+        <div className="stats-grid">
+          <div className="stat-card"><div className="stat-value">{attempt.score}/{attempt.total}</div><div className="stat-label">Score</div></div>
+          <div className={`stat-card ${pct >= 70 ? 'accent' : pct >= 40 ? 'warn' : 'danger'}`}>
+            <div className="stat-value">{pct}%</div><div className="stat-label">Percentage</div>
           </div>
-          {examQuestions.map((q, i) => {
-            if (!q) return null;
-            const userAnswer = finalAnswers[q.id];
+          <div className="stat-card"><div className="stat-value">{new Date(attempt.createdAt).toLocaleDateString()}</div><div className="stat-label">Date</div></div>
+        </div>
+      )}
+      {exam.questionIds.map((q, i) => (
+        <div key={q._id} className="question-card">
+          <div className="question-text">Q{i + 1}. {q.question}</div>
+          {q.options.map((opt, oi) => {
+            const correct = oi === q.correctIndex;
+            const wrong = !correct && oi === attempt?.answers[q._id];
             return (
-              <div key={q.id} className="question-card">
-                <div className="question-text">Q{i + 1}. {q.question}</div>
-                {q.options.map((opt, oi) => {
-                  let cls = 'option-label';
-                  if (oi === q.correctIndex) cls += ' correct';
-                  else if (oi === userAnswer && oi !== q.correctIndex) cls += ' wrong';
-                  return (
-                    <div key={oi} className={cls}>
-                      <span>{String.fromCharCode(65 + oi)}. {opt}</span>
-                      {oi === q.correctIndex && <span className="badge badge-accent" style={{ marginLeft: 'auto' }}>Correct</span>}
-                      {oi === userAnswer && oi !== q.correctIndex && <span className="badge badge-danger" style={{ marginLeft: 'auto' }}>Your Answer</span>}
-                    </div>
-                  );
-                })}
+              <div key={oi} className={`option-label ${correct ? 'correct' : wrong ? 'wrong' : ''}`}>
+                <span>{String.fromCharCode(65 + oi)}. {opt}</span>
+                {correct && <span className="badge badge-accent" style={{ marginLeft: 'auto' }}>Correct</span>}
+                {wrong && <span className="badge badge-danger" style={{ marginLeft: 'auto' }}>Your Answer</span>}
               </div>
             );
           })}
-          <button className="btn btn-primary btn-lg" onClick={() => navigate('/dashboard')}>Back to Dashboard</button>
         </div>
-      </div>
-    );
-  }
-
-  return (
-    <div className="app-container">
-      <Navbar />
-      <div className="page-container">
-        <div className="exam-header">
-          <div>
-            <h1 style={{ fontSize: '1.25rem', fontWeight: 700, margin: 0 }}>{exam.title}</h1>
-            <span style={{ fontSize: '0.85rem', color: 'hsl(var(--muted-foreground))' }}>{examQuestions.length} questions</span>
-          </div>
-          <div className="exam-timer">⏱ {formatTime(timeLeft)}</div>
-        </div>
-
-        {examQuestions.map((q, i) => {
-          if (!q) return null;
-          return (
-            <div key={q.id} className="question-card">
-              <div className="question-text">Q{i + 1}. {q.question}</div>
-              {q.options.map((opt, oi) => (
-                <label key={oi} className={`option-label ${answers[q.id] === oi ? 'selected' : ''}`}>
-                  <input type="radio" name={q.id} className="option-radio" checked={answers[q.id] === oi} onChange={() => setAnswers(prev => ({ ...prev, [q.id]: oi }))} />
-                  <span>{String.fromCharCode(65 + oi)}. {opt}</span>
-                </label>
-              ))}
-            </div>
-          );
-        })}
-
-        <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: '1rem' }}>
-          <button className="btn btn-primary btn-lg" onClick={handleSubmit}>Submit Exam</button>
-        </div>
-      </div>
-    </div>
+      ))}
+      <button className="btn btn-primary btn-lg" onClick={() => navigate('/dashboard')}>Back to Dashboard</button>
+    </Layout>
   );
 };
 

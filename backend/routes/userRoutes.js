@@ -18,7 +18,10 @@ router.patch("/:id/approve", authMiddleware, roleGuard("admin"), async (req, res
 
 // Delete user (Admin)
 router.delete("/:id", authMiddleware, roleGuard("admin"), async (req, res) => {
-  await User.findByIdAndDelete(req.params.id);
+  // Admins can't be deleted, so the last one is never locked out
+  const { deletedCount } = await User.deleteOne({ _id: req.params.id, role: { $ne: "admin" } });
+  if (!deletedCount) return res.status(404).json({ error: "User not found" });
+
   res.json({ message: "User deleted" });
 });
 

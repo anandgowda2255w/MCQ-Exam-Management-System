@@ -1,10 +1,11 @@
 import React, { useState, useEffect } from 'react';
+import { toast } from 'sonner';
 import { useAuth } from '../../context/AuthContext';
 import { useData } from '../../context/DataContext';
 
 const AdminDashboard: React.FC = () => {
   const { users, approveUser, rejectUser, fetchUsers } = useAuth();
-  const { exams, attempts, questions, invites, approveExam, createInvite } = useData();
+  const { exams, attempts, invites, approveExam, createInvite } = useData();
 
   useEffect(() => {
     fetchUsers();
@@ -23,10 +24,11 @@ const AdminDashboard: React.FC = () => {
     setTimeout(() => setCopiedLink(''), 2000);
   };
 
-  const handleCreateInvite = () => {
-    const inv = createInvite();
-    const link = `${window.location.origin}/register/invite/${inv.token}`;
-    copyLink(link);
+  const run = (action: Promise<unknown>) => action.catch((e: Error) => toast.error(e.message));
+
+  const handleCreateInvite = async () => {
+    const inv = await createInvite();
+    copyLink(`${window.location.origin}/register/invite/${inv.token}`);
   };
 
   return (
@@ -57,8 +59,8 @@ const AdminDashboard: React.FC = () => {
                 <div key={t.id} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '0.5rem 0', borderBottom: '1px solid hsl(var(--border))' }}>
                   <div><strong>{t.name}</strong> — {t.email}</div>
                   <div style={{ display: 'flex', gap: '0.5rem' }}>
-                    <button className="btn btn-accent btn-sm" onClick={() => approveUser(t.id)}>Approve</button>
-                    <button className="btn btn-danger btn-sm" onClick={() => rejectUser(t.id)}>Reject</button>
+                    <button className="btn btn-accent btn-sm" onClick={() => run(approveUser(t.id))}>Approve</button>
+                    <button className="btn btn-danger btn-sm" onClick={() => run(rejectUser(t.id))}>Reject</button>
                   </div>
                 </div>
               ))}
@@ -70,7 +72,7 @@ const AdminDashboard: React.FC = () => {
               {pendingExams.map(e => (
                 <div key={e.id} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '0.5rem 0', borderBottom: '1px solid hsl(var(--border))' }}>
                   <div><strong>{e.title}</strong> — {e.questionIds.length} questions</div>
-                  <button className="btn btn-accent btn-sm" onClick={() => approveExam(e.id)}>Approve</button>
+                  <button className="btn btn-accent btn-sm" onClick={() => run(approveExam(e.id))}>Approve</button>
                 </div>
               ))}
             </div>
@@ -97,8 +99,8 @@ const AdminDashboard: React.FC = () => {
                     <td>
                       {!t.approved && (
                         <div style={{ display: 'flex', gap: '0.5rem' }}>
-                          <button className="btn btn-accent btn-sm" onClick={() => approveUser(t.id)}>Approve</button>
-                          <button className="btn btn-danger btn-sm" onClick={() => rejectUser(t.id)}>Reject</button>
+                          <button className="btn btn-accent btn-sm" onClick={() => run(approveUser(t.id))}>Approve</button>
+                          <button className="btn btn-danger btn-sm" onClick={() => run(rejectUser(t.id))}>Reject</button>
                         </div>
                       )}
                     </td>
@@ -124,7 +126,7 @@ const AdminDashboard: React.FC = () => {
                     <td>{e.questionIds.length}</td>
                     <td><span className={`badge ${e.status === 'approved' ? 'badge-accent' : e.status === 'pending' ? 'badge-warn' : 'badge-danger'}`}>{e.status}</span></td>
                     <td style={{ display: 'flex', gap: '0.5rem' }}>
-                      {e.status === 'pending' && <button className="btn btn-accent btn-sm" onClick={() => approveExam(e.id)}>Approve</button>}
+                      {e.status === 'pending' && <button className="btn btn-accent btn-sm" onClick={() => run(approveExam(e.id))}>Approve</button>}
                       {e.status === 'approved' && <button className="btn btn-outline btn-sm" onClick={() => copyLink(e.link)}>{copiedLink === e.link ? 'Copied!' : 'Copy Link'}</button>}
                     </td>
                   </tr>
@@ -144,12 +146,11 @@ const AdminDashboard: React.FC = () => {
               <thead><tr><th>Student</th><th>Exam</th><th>Score</th><th>Date</th></tr></thead>
               <tbody>
                 {attempts.map(a => {
-                  const student = users.find(u => u.id === a.studentId);
                   const exam = exams.find(e => e.id === a.examId);
                   const pct = Math.round((a.score / a.total) * 100);
                   return (
                     <tr key={a.id}>
-                      <td>{student?.name || 'Unknown'}</td>
+                      <td>{a.studentName}</td>
                       <td>{exam?.title || 'Unknown'}</td>
                       <td>
                         <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
@@ -173,7 +174,7 @@ const AdminDashboard: React.FC = () => {
         <div>
           <div className="section-header">
             <h2 className="card-title">Teacher Invite Links</h2>
-            <button className="btn btn-primary" onClick={handleCreateInvite}>Generate & Copy Invite Link</button>
+            <button className="btn btn-primary" onClick={() => run(handleCreateInvite())}>Generate & Copy Invite Link</button>
           </div>
           {invites.length === 0 ? (
             <div className="empty-state"><h3>No invites generated yet</h3></div>

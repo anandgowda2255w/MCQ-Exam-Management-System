@@ -1,75 +1,125 @@
-const API_BASE = 'http://localhost:5000/api';
+import { User, UserRole, Question } from '../types';
 
-interface UserSession {
-  id: string;
-  name: string;
-  role: string;
+const API_BASE = import.meta.env.VITE_API_URL || 'http://localhost:5000/api';
+const SESSION_KEY = 'session';
+
+export interface Session {
+  token: string;
+  user: User;
 }
 
-let currentUser: UserSession | null = null;
-
-export const setApiUser = (user: UserSession | null) => {
-  currentUser = user;
-};
-
-const headers = (): Record<string, string> => {
-  const h: Record<string, string> = { 'Content-Type': 'application/json' };
-  if (currentUser) {
-    h['x-user-id'] = currentUser.id;
-    h['x-user-role'] = currentUser.role;
-    h['x-user-name'] = currentUser.name;
+export class ApiError extends Error {
+  constructor(message: string, public status: number) {
+    super(message);
   }
-  return h;
+}
+
+export const loadSession = (): Session | null => {
+  try {
+    const session = JSON.parse(localStorage.getItem(SESSION_KEY) || 'null');
+    return session?.token && session?.user ? session : null;
+  } catch {
+    return null;
+  }
 };
+
+export const saveSession = (session: Session | null) => {
+  if (session) localStorage.setItem(SESSION_KEY, JSON.stringify(session));
+  else localStorage.removeItem(SESSION_KEY);
+};
+
+let onSessionExpired: () => void = () => {};
+export const setSessionExpiredHandler = (handler: () => void) => {
+  onSessionExpired = handler;
+};
+
+// Records as the server sends them
+export interface ApiUser { _id: string; name: string; email: string; role: UserRole; approved: boolean }
+export interface ApiQuestion extends Omit<Question, 'id'> { _id: string }
+export interface ApiExam {
+  _id: string;
+  title: string;
+  questionIds: string[];
+  trainerId: string;
+  createdAt: string;
+  expiryTime: string;
+  status: 'pending' | 'approved' | 'expired';
+}
+export interface ApiAttempt {
+  _id: string;
+  examId: string;
+  studentId: string | { _id: string; name: string } | null;
+  answers: Record<string, number>;
+  score: number;
+  total: number;
+  createdAt: string;
+}
+export interface ApiInvite { _id: string; token: string; createdAt: string; used: boolean }
+
+// correctIndex is missing until the student has submitted
+export interface ApiExamDetail extends Omit<ApiExam, 'questionIds'> {
+  questionIds: { _id: string; question: string; options: string[]; correctIndex?: number }[];
+  attempt: ApiAttempt | null;
+  serverTime: string;
+}
+
+export type QuestionInput = Omit<Question, 'id' | 'trainerId'>;
+export interface ExamInput { title: string; questionIds: string[]; expiryTime: string }
+export interface RegisterInput { name: string; email: string; password: string; role: UserRole; inviteToken?: string }
+
+async function request<T>(method: string, path: string, body?: unknown): Promise<T> {
+  const token = loadSession()?.token;
+
+  let res: Response;
+  try {
+    res = await fetch(API_BASE + path, {
+      method,
+      headers: {
+        'Content-Type': 'application/json',
+        ...(token ? { Authorization: `Bearer ${token}` } : {}),
+      },
+      body: body === undefined ? undefined : JSON.stringify(body),
+    });
+  } catch {
+    throw new ApiError('Server unavailable', 0);
+  }
+
+  const data = await res.json().catch(() => null);
+  if (!res.ok) {
+    if (res.status === 401 && token && loadSession()?.token === token) onSessionExpired();
+    throw new ApiError(data?.error || 'Something went wrong', res.status);
+  }
+  return data as T;
+}
 
 export const api = {
   // Auth
-  login: (email: string, password: string) =>
-    fetch(`${API_BASE}/auth/login`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email, password }) }),
-
-  register: (name: string, email: string, password: string, role: string) =>
-    fetch(`${API_BASE}/auth/register`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name, email, password, role }) }),
+  login: (email: string, password: string) => request<Session>('POST', '/auth/login', { email, password }),
+  register: (data: RegisterInput) => request<unknown>('POST', '/auth/register', data),
 
   // Users
-  getUsers: () =>
-    fetch(`${API_BASE}/users`, { headers: headers() }),
-
-  approveUser: (id: string) =>
-    fetch(`${API_BASE}/users/${id}/approve`, { method: 'PATCH', headers: headers() }),
-
-  deleteUser: (id: string) =>
-    fetch(`${API_BASE}/users/${id}`, { method: 'DELETE', headers: headers() }),
+  getUsers: () => request<ApiUser[]>('GET', '/users'),
+  approveUser: (id: string) => request<unknown>('PATCH', `/users/${id}/approve`),
+  deleteUser: (id: string) => request<unknown>('DELETE', `/users/${id}`),
 
   // Questions
-  getQuestions: () =>
-    fetch(`${API_BASE}/questions`, { headers: headers() }),
-
-  createQuestion: (data: any) =>
-    fetch(`${API_BASE}/questions`, { method: 'POST', headers: headers(), body: JSON.stringify(data) }),
-
-  updateQuestion: (id: string, data: any) =>
-    fetch(`${API_BASE}/questions/${id}`, { method: 'PUT', headers: headers(), body: JSON.stringify(data) }),
-
-  deleteQuestion: (id: string) =>
-    fetch(`${API_BASE}/questions/${id}`, { method: 'DELETE', headers: headers() }),
+  getQuestions: () => request<ApiQuestion[]>('GET', '/questions'),
+  createQuestion: (data: QuestionInput) => request<ApiQuestion>('POST', '/questions', data),
+  updateQuestion: (id: string, data: QuestionInput) => request<ApiQuestion>('PUT', `/questions/${id}`, data),
+  deleteQuestion: (id: string) => request<unknown>('DELETE', `/questions/${id}`),
 
   // Exams
-  getExams: () =>
-    fetch(`${API_BASE}/exams`, { headers: headers() }),
-
-  getExam: (id: string) =>
-    fetch(`${API_BASE}/exams/${id}`, { headers: headers() }),
-
-  createExam: (data: any) =>
-    fetch(`${API_BASE}/exams`, { method: 'POST', headers: headers(), body: JSON.stringify(data) }),
-
-  approveExam: (id: string) =>
-    fetch(`${API_BASE}/exams/${id}/approve`, { method: 'PATCH', headers: headers() }),
+  getExams: () => request<ApiExam[]>('GET', '/exams'),
+  getExam: (id: string) => request<ApiExamDetail>('GET', `/exams/${id}`),
+  createExam: (data: ExamInput) => request<ApiExam>('POST', '/exams', data),
+  approveExam: (id: string) => request<unknown>('PATCH', `/exams/${id}/approve`),
 
   // Attempts
-  getAttempts: () =>
-    fetch(`${API_BASE}/attempts`, { headers: headers() }),
+  getAttempts: () => request<ApiAttempt[]>('GET', '/attempts'),
+  submitAttempt: (examId: string, answers: Record<string, number>) =>
+    request<ApiAttempt>('POST', '/attempts', { examId, answers }),
 
-  submitAttempt: (data: any) =>
-    fetch(`${API_BASE}/attempts`, { method: 'POST', headers: headers(), body: JSON.stringify(data) }),
+  // Invites
+  getInvites: () => request<ApiInvite[]>('GET', '/invites'),
+  createInvite: () => request<ApiInvite>('POST', '/invites'),
 };

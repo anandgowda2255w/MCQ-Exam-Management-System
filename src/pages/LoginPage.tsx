@@ -1,10 +1,10 @@
 import React, { useState } from 'react';
 import { useAuth } from '../context/AuthContext';
-import { useNavigate } from 'react-router-dom';
+import { Link, Navigate, useLocation } from 'react-router-dom';
 
 const LoginPage: React.FC = () => {
-  const { login } = useAuth();
-  const navigate = useNavigate();
+  const { user, login } = useAuth();
+  const location = useLocation();
   const [identifier, setIdentifier] = useState('');
   const [password, setPassword] = useState('');
   const [error, setError] = useState('');
@@ -12,13 +12,15 @@ const LoginPage: React.FC = () => {
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError('');
-    const ok = await login(identifier, password);
-    if (ok) {
-      navigate('/dashboard');
-    } else {
-      setError('Invalid credentials or account not approved.');
+    try {
+      await login(identifier, password);
+    } catch (err) {
+      setError((err as Error).message);
     }
   };
+
+  // Already signed in, or just signed in: continue to the exam link that was opened, if any
+  if (user) return <Navigate to={location.state?.from || '/dashboard'} replace />;
 
   return (
     <div className="login-page">
@@ -28,17 +30,17 @@ const LoginPage: React.FC = () => {
         {error && <div className="login-error">{error}</div>}
         <form onSubmit={handleSubmit}>
           <div className="form-group">
-            <label className="form-label">Username / Email</label>
-            <input className="form-input" value={identifier} onChange={e => setIdentifier(e.target.value)} required />
+            <label className="form-label" htmlFor="identifier">Username / Email</label>
+            <input id="identifier" className="form-input" value={identifier} onChange={e => setIdentifier(e.target.value)} required />
           </div>
           <div className="form-group">
-            <label className="form-label">Password</label>
-            <input className="form-input" type="password" value={password} onChange={e => setPassword(e.target.value)} required />
+            <label className="form-label" htmlFor="password">Password</label>
+            <input id="password" className="form-input" type="password" value={password} onChange={e => setPassword(e.target.value)} required />
           </div>
           <button type="submit" className="btn btn-primary btn-lg" style={{ width: '100%' }}>Sign In</button>
         </form>
         <p style={{ textAlign: 'center', marginTop: '1rem', fontSize: '0.85rem', color: 'hsl(var(--muted-foreground))' }}>
-          Student? <a href="/register" style={{ color: 'hsl(var(--primary))' }}>Register here</a>
+          New here? <Link to="/register" state={location.state} style={{ color: 'hsl(var(--primary))' }}>Register</Link>
         </p>
       </div>
     </div>

@@ -1,3 +1,4 @@
+import crypto from "node:crypto";
 import express from "express";
 import Invite from "../models/Invite.js";
 import { authMiddleware, roleGuard } from "../middleware/authMiddleware.js";
@@ -12,7 +13,7 @@ router.get("/", authMiddleware, roleGuard("admin"), async (req, res) => {
 
 // Create invite (Admin)
 router.post("/", authMiddleware, roleGuard("admin"), async (req, res) => {
-  const token = Math.random().toString(36).substring(2, 10);
+  const token = crypto.randomBytes(16).toString("hex");
 
   const invite = await Invite.create({ token });
 

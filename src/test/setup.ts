@@ -13,3 +13,10 @@ Object.defineProperty(window, "matchMedia", {
     dispatchEvent: () => {},
   }),
 });
+
+// Node 25+ has its own localStorage global, which hides the one from jsdom
+declare const jsdom: { window: Window };
+Object.defineProperty(globalThis, "localStorage", {
+  configurable: true,
+  value: jsdom.window.localStorage,
+});

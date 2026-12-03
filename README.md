@@ -1,73 +1,70 @@
-# Welcome to your Lovable project
+# Assessment Hub
 
-## Project info
+An online multiple-choice exam system. Teachers write questions and build exams, an admin approves them, and students take them against a countdown and see their results.
 
-**URL**: https://lovable.dev/projects/REPLACE_WITH_PROJECT_ID
+**Stack:** React, TypeScript, Vite and Tailwind CSS · Express 5 · MongoDB
 
-## How can I edit this code?
+## Run it
 
-There are several ways of editing your application.
-
-**Use Lovable**
-
-Simply visit the [Lovable Project](https://lovable.dev/projects/REPLACE_WITH_PROJECT_ID) and start prompting.
-
-Changes made via Lovable will be committed automatically to this repo.
-
-**Use your preferred IDE**
-
-If you want to work locally using your own IDE, you can clone this repo and push changes. Pushed changes will also be reflected in Lovable.
-
-The only requirement is having Node.js & npm installed - [install with nvm](https://github.com/nvm-sh/nvm#installing-and-updating)
-
-Follow these steps:
+You need Node.js 22 or newer and MongoDB running locally.
 
 ```sh
-# Step 1: Clone the repository using the project's Git URL.
-git clone <YOUR_GIT_URL>
+# Backend (http://localhost:5000)
+cd backend
+npm install
+cp .env.example .env
+npm start
+```
 
-# Step 2: Navigate to the project directory.
-cd <YOUR_PROJECT_NAME>
-
-# Step 3: Install the necessary dependencies.
-npm i
-
-# Step 4: Start the development server with auto-reloading and an instant preview.
+```sh
+# Frontend (http://localhost:8080), in a second terminal
+npm install
 npm run dev
 ```
 
-**Edit a file directly in GitHub**
+On the first start the backend creates an `admin` account and prints its password. To choose the password yourself, set `ADMIN_PASSWORD` in `backend/.env` before that first start.
 
-- Navigate to the desired file(s).
-- Click the "Edit" button (pencil icon) at the top right of the file view.
-- Make your changes and commit the changes.
+If the API is not on `http://localhost:5000/api`, set `VITE_API_URL` for the frontend.
 
-**Use GitHub Codespaces**
+## Roles
 
-- Navigate to the main page of your repository.
-- Click on the "Code" button (green button) near the top right.
-- Select the "Codespaces" tab.
-- Click on "New codespace" to launch a new Codespace environment.
-- Edit files directly within the Codespace and commit and push your changes once you're done.
+| Role | Can do |
+| --- | --- |
+| Admin | Approve teachers and exams, create teacher invite links, see all results |
+| Teacher | Manage their own questions, create exams, see their students' results |
+| Student | Take approved exams once, review their answers afterwards |
 
-## What technologies are used for this project?
+Teachers who register without an invite link need admin approval before they can sign in.
 
-This project is built with:
+## How exams are protected
 
-- Vite
-- TypeScript
-- React
-- shadcn-ui
-- Tailwind CSS
+- Logins use signed tokens, and the server looks up the user's role on every request.
+- Correct answers are not sent to a student until they have submitted, and the server does the grading.
+- A database index allows one attempt per student per exam.
+- Answers are saved in the browser as the student works, and submitted automatically when time runs out.
 
-## How can I deploy this project?
+## API
 
-Simply open [Lovable](https://lovable.dev/projects/REPLACE_WITH_PROJECT_ID) and click on Share -> Publish.
+All routes start with `/api` and, except for login and register, need an `Authorization: Bearer <token>` header.
 
-## Can I connect a custom domain to my Lovable project?
+| Route | Who |
+| --- | --- |
+| `POST /auth/login`, `POST /auth/register` | Anyone |
+| `GET /users`, `PATCH /users/:id/approve`, `DELETE /users/:id` | Admin |
+| `GET /questions` | Teacher, admin |
+| `POST /questions`, `PUT /questions/:id`, `DELETE /questions/:id` | Teacher |
+| `GET /exams`, `GET /exams/:id` | Signed in |
+| `POST /exams` | Teacher |
+| `PATCH /exams/:id/approve` | Admin |
+| `GET /attempts` | Signed in |
+| `POST /attempts` | Student |
+| `GET /invites`, `POST /invites` | Admin |
 
-Yes, you can!
+## Tests
 
-To connect a domain, navigate to Project > Settings > Domains and click Connect Domain.
+```sh
+npm test                  # frontend
+cd backend && npm test    # API, needs MongoDB running
+```
 
-Read more here: [Setting up a custom domain](https://docs.lovable.dev/features/custom-domain#custom-domain)
+The API tests create their own temporary database and drop it afterwards.

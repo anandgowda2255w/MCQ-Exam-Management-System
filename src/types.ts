@@ -33,7 +33,7 @@ export interface Exam {
 export interface Attempt {
   id: string;
   examId: string;
-  studentId: string;
+  studentName: string;
   answers: Record<string, number>;
   score: number;
   total: number;

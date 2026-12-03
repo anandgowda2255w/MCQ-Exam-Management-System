@@ -1,58 +1,36 @@
-import express from "express";
-import cors from "cors";
+import crypto from "node:crypto";
 import bcrypt from "bcryptjs";
-import dotenv from "dotenv";
 
+import { PORT } from "./config/env.js";
 import connectDB from "./config/db.js";
 import User from "./models/User.js";
+import app from "./app.js";
 
-import authRoutes from "./routes/authRoutes.js";
-import userRoutes from "./routes/userRoutes.js";
-import questionRoutes from "./routes/questionRoutes.js";
-import examRoutes from "./routes/examRoutes.js";
-import attemptRoutes from "./routes/attemptRoutes.js";
-import inviteRoutes from "./routes/inviteRoutes.js";
-
-dotenv.config();
-
-const app = express();
-const PORT = process.env.PORT || 5000;
-
-// Middleware
-app.use(cors());
-app.use(express.json());
-
-// Routes
-app.use("/api/auth", authRoutes);
-app.use("/api/users", userRoutes);
-app.use("/api/questions", questionRoutes);
-app.use("/api/exams", examRoutes);
-app.use("/api/attempts", attemptRoutes);
-app.use("/api/invites", inviteRoutes);
-
-// Seed admin user
+// Create the admin account on first start
 async function seedAdmin() {
-  const exists = await User.findOne({ email: "admin" });
+  if (await User.exists({ email: "admin" })) return;
 
-  if (!exists) {
-    const hashed = await bcrypt.hash("admin123", 10);
+  const password =
+    process.env.ADMIN_PASSWORD || crypto.randomBytes(9).toString("base64url");
 
-    await User.create({
-      name: "Admin",
-      email: "admin",
-      password: hashed,
-      role: "admin",
-      approved: true,
-    });
+  await User.create({
+    name: "Admin",
+    email: "admin",
+    password: await bcrypt.hash(password, 10),
+    role: "admin",
+    approved: true,
+  });
 
-    console.log("Admin user seeded: admin / admin123");
-  }
+  console.log(
+    process.env.ADMIN_PASSWORD
+      ? "Admin user created: log in as 'admin' with ADMIN_PASSWORD"
+      : `Admin user created: admin / ${password} (shown only once)`
+  );
 }
 
-connectDB().then(() => {
-  seedAdmin();
+await connectDB();
+await seedAdmin();
 
-  app.listen(PORT, () => {
-    console.log(`Server running on port ${PORT}`);
-  });
+app.listen(PORT, () => {
+  console.log(`Server running on port ${PORT}`);
 });

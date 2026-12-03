@@ -1,10 +1,11 @@
 import React, { useState } from 'react';
+import { toast } from 'sonner';
 import { useAuth } from '../../context/AuthContext';
 import { useData } from '../../context/DataContext';
 import { Question } from '../../types';
 
 const TrainerDashboard: React.FC = () => {
-  const { user, users } = useAuth();
+  const { user } = useAuth();
   const { questions, exams, attempts, addQuestion, updateQuestion, deleteQuestion, addExam } = useData();
   const [tab, setTab] = useState<'papers' | 'questions' | 'generate'>('papers');
   const [showForm, setShowForm] = useState(false);
@@ -46,15 +47,16 @@ const TrainerDashboard: React.FC = () => {
     setEditQ(null); setShowForm(false);
   };
 
-  const handleSaveQ = (e: React.FormEvent) => {
+  const handleSaveQ = async (e: React.FormEvent) => {
     e.preventDefault();
-    const qData = { question: qText, options: opts, correctIndex: correctIdx, subject, topic, severity, trainerId: user!.id };
-    if (editQ) {
-      updateQuestion({ ...qData, id: editQ.id });
-    } else {
-      addQuestion(qData);
+    const qData = { question: qText, options: opts, correctIndex: correctIdx, subject, topic, severity };
+    try {
+      if (editQ) await updateQuestion(editQ.id, qData);
+      else await addQuestion(qData);
+      resetForm();
+    } catch (err) {
+      toast.error((err as Error).message);
     }
-    resetForm();
   };
 
   const startEdit = (q: Question) => {
@@ -62,17 +64,29 @@ const TrainerDashboard: React.FC = () => {
     setSubject(q.subject); setTopic(q.topic); setSeverity(q.severity); setShowForm(true); setTab('questions');
   };
 
-  const handleGenerateExam = () => {
+  const handleGenerateExam = async () => {
     if (!examTitle || selectedQs.size === 0 || !examExpiry) return;
-    addExam({
-      title: examTitle,
-      questionIds: Array.from(selectedQs),
-      trainerId: user!.id,
-      createdAt: new Date().toISOString(),
-      expiryTime: examExpiry,
-      status: 'pending',
-    });
-    setExamTitle(''); setExamExpiry(''); setSelectedQs(new Set());
+    try {
+      await addExam({
+        title: examTitle,
+        questionIds: Array.from(selectedQs),
+        // The input has no timezone, so convert from the teacher's local time
+        expiryTime: new Date(examExpiry).toISOString(),
+      });
+      toast.success('Exam created. It opens to students once an admin approves it.');
+      setExamTitle(''); setExamExpiry(''); setSelectedQs(new Set());
+    } catch (err) {
+      toast.error((err as Error).message);
+    }
+  };
+
+  const handleDeleteQ = async (id: string) => {
+    try {
+      await deleteQuestion(id);
+      setSelectedQs(prev => new Set([...prev].filter(q => q !== id)));
+    } catch (err) {
+      toast.error((err as Error).message);
+    }
   };
 
   const copyLink = (text: string) => {
@@ -123,11 +137,10 @@ const TrainerDashboard: React.FC = () => {
                       <thead><tr><th>Student</th><th>Score</th><th>Date</th></tr></thead>
                       <tbody>
                         {examAttempts.map(a => {
-                          const student = users.find(u => u.id === a.studentId);
                           const pct = Math.round((a.score / a.total) * 100);
                           return (
                             <tr key={a.id}>
-                              <td>{student?.name || 'Unknown'}</td>
+                              <td>{a.studentName}</td>
                               <td>
                                 <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
                                   <div className="progress-bar" style={{ width: '80px' }}>
@@ -191,7 +204,7 @@ const TrainerDashboard: React.FC = () => {
                   </div>
                   <div className="form-group">
                     <label className="form-label">Severity</label>
-                    <select className="form-select" value={severity} onChange={e => setSeverity(e.target.value as any)}>
+                    <select className="form-select" value={severity} onChange={e => setSeverity(e.target.value as Question['severity'])}>
                       <option value="easy">Easy</option>
                       <option value="medium">Medium</option>
                       <option value="hard">Hard</option>
@@ -221,7 +234,7 @@ const TrainerDashboard: React.FC = () => {
                     <td>
                       <div style={{ display: 'flex', gap: '0.5rem' }}>
                         <button className="btn btn-outline btn-sm" onClick={() => startEdit(q)}>Edit</button>
-                        <button className="btn btn-danger btn-sm" onClick={() => deleteQuestion(q.id)}>Delete</button>
+                        <button className="btn btn-danger btn-sm" onClick={() => handleDeleteQ(q.id)}>Delete</button>
                       </div>
                     </td>
                   </tr>
@@ -287,7 +300,7 @@ const TrainerDashboard: React.FC = () => {
                       <td>
                         <input type="checkbox" checked={selectedQs.has(q.id)} onChange={() => {
                           const n = new Set(selectedQs);
-                          n.has(q.id) ? n.delete(q.id) : n.add(q.id);
+                          if (!n.delete(q.id)) n.add(q.id);
                           setSelectedQs(n);
                         }} />
                       </td>
