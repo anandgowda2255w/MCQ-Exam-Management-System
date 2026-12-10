@@ -38,6 +38,8 @@ If the API is not on `http://localhost:5000/api`, set `VITE_API_URL` for the fro
 
 Teachers who register without an invite link need admin approval before they can sign in.
 
+In the API and the database the teacher role is called `trainer` (for example `"role": "trainer"` when registering a teacher).
+
 ## How exams are protected
 
 - Logins use signed tokens, and the server looks up the user's role on every request.
