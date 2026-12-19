@@ -24,7 +24,7 @@ npm install
 npm run dev
 ```
 
-On the first start the backend creates an `admin` account and prints its password. To choose the password yourself, set `ADMIN_PASSWORD` in `backend/.env` before that first start.
+Set `ADMIN_PASSWORD` in `backend/.env` before the first start. Once the admin account exists, you can remove this bootstrap secret.
 
 If the API is not on `http://localhost:5000/api`, set `VITE_API_URL` for the frontend.
 
