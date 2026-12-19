@@ -1,6 +1,7 @@
 import mongoose from 'mongoose';
 
 const questionSchema = new mongoose.Schema({
+  source: {type: Object},
   question: { type: String, required: true },
   options: { type: [String], required: true },
   correctIndex: { type: Number, required: true },

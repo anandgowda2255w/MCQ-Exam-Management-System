@@ -67,7 +67,7 @@ export type QuestionInput = Omit<Question, 'id' | 'trainerId'>;
 export interface ExamInput { title: string; questionIds: string[]; expiryTime: string }
 export interface RegisterInput { name: string; email: string; password: string; role: UserRole; inviteToken?: string }
 
-async function request<T>(method: string, path: string, body?: unknown): Promise<T> {
+export async function request<T>(method: string, path: string, body?: unknown): Promise<T> {
   const token = loadSession()?.token;
 
   let res: Response;

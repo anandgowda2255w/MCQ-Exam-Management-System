@@ -192,3 +192,19 @@ test("a deleted user's token stops working, and bad ids return 400", async () =>
   assert.equal((await call("GET", "/exams", { as: "leaver" })).status, 401);
   assert.equal((await call("GET", "/exams/nope", { as: "student" })).status, 400);
 });
+
+test("teacher-only draft bank and citation approval", async () => {
+ const body={name:'dev-ja'}
+ assert.equal((await call("POST","/studio",{as:"student",body})).status,403)
+ const before=(await call('GET','/questions',{as:'trainer'})).body.length
+ const created=await call("POST","/studio",{as:"trainer",body})
+ assert.equal(created.status,201)
+ assert.deepEqual(created.body.map(d=>d.source.page),[1,1,2,2])
+ assert.equal((await call('GET','/questions',{as:'trainer'})).body.length,before)
+ const path='/studio/'+created.body[0]._id+'/approve'
+ const q=await call('POST',path,{as:'trainer',body:{}})
+ assert.equal(q.status,201)
+ assert.ok(q.body.source.quote.includes(q.body.options[q.body.correctIndex]))
+ assert.equal((await call('POST',path,{as:'trainer',body:{}})).status,404)
+ assert.equal((await call('POST','/studio',{as:'trainer',body:{pdf:'invalid'}})).status,400)
+})
