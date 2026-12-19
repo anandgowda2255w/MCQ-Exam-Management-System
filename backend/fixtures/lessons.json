@@ -1,0 +1,6 @@
+{
+ "dev-en":["The river station marks rising water with an amber flag.","The coast station marks strong wind with a blue flag.","The forest station marks dry ground with a red flag.","The canyon station marks falling rocks with a white flag."],
+ "dev-ja":["東の観測所では増水を黄色の旗で示します。","西の観測所では強風を青色の旗で示します。","南の観測所では乾燥を赤色の旗で示します。","北の観測所では落石を白色の旗で示します。"],
+ "test-en":["The solar lab stores spare cells in the copper cabinet.","The optics lab stores lenses in the silver cabinet.","The robotics lab stores motors in the purple cabinet.","The ecology lab stores samples in the green cabinet."],
+ "test-ja":["月曜日の実験は桜の教室で行います。","火曜日の実験は竹の教室で行います。","水曜日の実験は梅の教室で行います。","木曜日の実験は松の教室で行います。"]
+}
