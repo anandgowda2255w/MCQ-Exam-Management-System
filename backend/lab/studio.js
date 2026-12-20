@@ -1,4 +1,4 @@
-import {generate,similarity} from "./quality.js";
+import {generate,similarity,norm} from "./quality.js";
 import express from "express";
 import mongoose from "mongoose";
 import Question from "../models/Question.js";
@@ -8,7 +8,7 @@ import { lesson, cloze, check } from "./lessons.js";
 const Draft = mongoose.model(
   "SourceDraft",
   new mongoose.Schema(
-    { owner: String, risk:Number, item: Object, source: Object },
+    { owner: String, exact:Boolean, risk:Number, item: Object, source: Object },
     { timestamps: true },
   ),
 );
@@ -28,6 +28,7 @@ router.post("/", async (req, res) => {
   );
   const bank=await Question.find({trainerId:req.user.id}).select("question").lean();
   const drafts = items.map((item,index) => ({
+    exact: bank.concat(items.slice(0,index)).some(q=>norm(q.question)===norm(item.question)),
     risk: Math.max(0,...bank.concat(items.slice(0,index)).map(q=>similarity(item.question,q.question))),
     owner: req.user.id,
     item,

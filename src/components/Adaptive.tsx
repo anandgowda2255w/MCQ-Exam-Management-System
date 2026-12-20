@@ -46,10 +46,10 @@ export function Adaptive({id,after}:{id:string;after:()=>Promise<void>}){
  if(error)return <p role="alert">{error} <button className="btn btn-outline" onClick={()=>send({})}>Resume</button></p>
  if(!item)return <p>Loading…</p>;
  return <section className="studio">
- <small>ADAPTIVE · 適応型テスト　{item.number} / {item.limit}　·　{Math.floor(seconds/60)}:{String(seconds%60).padStart(2,'0')}</small>
+ <small>ADAPTIVE · 適応型テスト {item.number} / {item.limit} · {Math.floor(seconds/60)}:{String(seconds%60).padStart(2,'0')}</small>
  <h2>{item.question}</h2>
  <p>Select once to save and advance. Answers cannot be changed.</p>
- {item.options.map((o,i)=><button type="button" className="option-label" style={{width:'100%',marginBottom:10}} key={item.id+i} disabled={busy||!seconds} onClick={()=>send({id:item.id,answer:i})}>{String.fromCharCode(65+i)}　{o}</button>)}
+ {item.options.map((o,i)=><button type="button" className="option-label" style={{width:'100%',marginBottom:10}} key={item.id+i} disabled={busy||!seconds} onClick={()=>send({id:item.id,answer:i})}>{String.fromCharCode(65+i)} {o}</button>)}
  <Tutor examId={id}/>
  </section>
 }

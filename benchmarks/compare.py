@@ -22,5 +22,6 @@ for name in ["Xenova/multilingual-e5-small","Xenova/paraphrase-multilingual-Mini
     v/=np.linalg.norm(v,axis=1,keepdims=True)
     scores=(v[::2]*v[1::2]).sum(1)
     labels=np.array([x[2] for x in pairs])
+    ja=np.array([any("\u3040"<=c<="\u9fff" for c in row[0]) for row in pairs])
     print("EMBEDDING",name,"correct",int(((scores>=.85)==labels).sum()),"of",len(pairs),
-          "seconds",round(time.perf_counter()-start,4),"scores",scores.round(3).tolist(),flush=True)
+          "ja",int((((scores>=.85)==labels)&ja).sum()),"of",int(ja.sum()),"seconds",round(time.perf_counter()-start,4),"scores",scores.round(3).tolist(),flush=True)

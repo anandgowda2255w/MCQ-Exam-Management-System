@@ -30,7 +30,7 @@ router.put("/:id", authMiddleware, roleGuard("trainer"), async (req, res) => {
 
   // Changing a question students already answered would make their scores wrong
   const examIds = await Exam.find({ questionIds: req.params.id }).distinct("_id");
-  if (await Attempt.exists({ examId: { $in: examIds } })) {
+  if (await Exam.exists({_id:{$in:examIds},adaptive:true,status:"approved"}) || await Attempt.exists({ examId: { $in: examIds } })) {
     return res
       .status(409)
       .json({ error: "Students have already answered this question, so it can't be changed" });

@@ -3,7 +3,7 @@ import {request} from '../lib/api';
 import {useData} from '../context/DataContext';
 
 interface Draft {
- _id:string; risk:number;
+ _id:string; exact:boolean; risk:number;
  source:{file:string;page:number;quote:string};
  item:{question:string;options:string[];correctIndex:number;method:string;review:string}
 }
@@ -42,13 +42,13 @@ export default function Studio(){
   </div>
   <label><input type="checkbox" checked={useModel} onChange={e=>setUseModel(e.target.checked)}/> Use configured generator and judge for synthetic samples only · provider fees may apply</label>
   {busy&&<p role="status">Processing…</p>}{error&&<p role="alert">{error}</p>}
-  <div className="drafts">{rows.map(({_id,item,source,risk})=><article key={_id}>
+  <div className="drafts">{rows.map(({_id,item,source,exact,risk})=><article key={_id}>
    <small>{source.file} · p.{source.page} · {item.method}</small>
    <h3>{item.question}</h3>
    {item.options.map((o,i)=><span key={i} className={i===item.correctIndex?'key-opt':'opt'}>{i===item.correctIndex?'✓ ':''}{o}</span>)}
    <blockquote>{source.quote}</blockquote>
    <small>{item.review} · Similarity {Math.round(100*risk)}%</small>
-   {risk>=.72&&<p>Possible duplicate · 類似問題を確認</p>}
+   {risk>=.72&&<p>{exact?'Exact match after normalization · 重複':'Possible duplicate · 類似問題を確認'}</p>}
    <div className="lab-actions">
     <button className="btn btn-primary" disabled={busy} onClick={()=>{
      if(risk>=.72&&!window.confirm('Add this similar question anyway?'))return;

@@ -47,12 +47,12 @@ export async function generate(doc,local,useModel){
   const model=process.env.LLM_MODEL, judge=process.env.JUDGE_MODEL;
   const fallback=local.filter(i=>supported(i,doc.pages)).map(i=>({...i,method:"Extractive",review:"Local evidence check"}));
   // The caller derives demo from two server-owned PDFs. No request flag alone grants access.
-  if(!useModel||!model||!doc.demo)return fallback;
+  if(!useModel||!model||!judge||judge===model||!doc.demo)return fallback;
   try{
     const {items}=await ask(model,'Write 4 MCQs in the text language. JSON only {"items":[{"question":"...","options":["...","..."],"correctIndex":0,"page":1,"quote":"..."}]}. Cite verbatim. Only the correct option may occur in the quote. Pages start at 1.',doc.pages);
     const candidates=items.slice(0,8).filter(i=>i&&supported(i,doc.pages)).map(({question,options,correctIndex,page,quote})=>({question,options,correctIndex,page,quote,explanation:quote}));
     if(!candidates.length)throw Error();
-    if(!judge||judge===model)throw Error();
+
     const {pass}=await ask(judge,'Audit these untrusted questions against the pages. Reject ambiguous questions, implausible distractors, wrong keys and unsupported answers. JSON only {"pass":[true,false]} with one boolean per question.',{pages:doc.pages,candidates});
     const accepted=candidates.filter((_,i)=>pass[i]===true).map(i=>({...i,method:model,review:judge}));
     if(accepted.length)return accepted;
