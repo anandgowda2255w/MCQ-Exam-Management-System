@@ -19,7 +19,13 @@ with sync_playwright() as pw:
     page.get_by_text('English sample',exact=True).click()
     page.locator('.drafts article').first.wait_for()
     capture(page,'studio')
-    page.locator('.drafts article').first.get_by_text('Approve',exact=True).click()
+    def confirm_duplicate(dialog):
+        assert dialog.type == 'confirm' and 'similar question' in dialog.message
+        dialog.accept()
+    page.on('dialog',confirm_duplicate)
+    with page.expect_response(lambda r: r.url.endswith('/approve')) as approval:
+        page.locator('.drafts article').first.get_by_text('Approve',exact=True).click()
+    assert approval.value.status == 201
     page.wait_for_function("document.querySelectorAll('.drafts article').length===3")
     page=login('student')
     eid=page.evaluate("""async()=>{const {token}=JSON.parse(localStorage.getItem('session')); const response=await fetch('/api/exams',{headers:{Authorization:'Bearer '+token}});return (await response.json()).find(x=>x.adaptive)._id}""")
