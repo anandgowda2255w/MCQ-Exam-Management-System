@@ -38,7 +38,7 @@ router.put("/:id", authMiddleware, roleGuard("trainer"), async (req, res) => {
 
   const question = await Question.findOneAndUpdate(
     { _id: req.params.id, trainerId: req.user.id },
-    data,
+    { $set:data, $unset:{source:1} },
     { returnDocument: "after" }
   );
   if (!question) return res.status(404).json({ error: "Question not found" });

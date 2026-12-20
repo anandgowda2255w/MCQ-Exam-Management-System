@@ -1,3 +1,4 @@
+import {generate,similarity} from "./quality.js";
 import express from "express";
 import mongoose from "mongoose";
 import Question from "../models/Question.js";
@@ -7,7 +8,7 @@ import { lesson, cloze, check } from "./lessons.js";
 const Draft = mongoose.model(
   "SourceDraft",
   new mongoose.Schema(
-    { owner: String, item: Object, source: Object },
+    { owner: String, risk:Number, item: Object, source: Object },
     { timestamps: true },
   ),
 );
@@ -20,12 +21,14 @@ router.get("/", async (req, res) =>
 );
 router.post("/", async (req, res) => {
   const doc = await lesson(req.body.name, req.body.pdf);
-  const items = cloze(doc);
+  const items = await generate(doc,cloze(doc),req.body.useModel===true);
   check(
     items.length,
     "Need at least two distinct factual sentences with different terms",
   );
-  const drafts = items.map((item) => ({
+  const bank=await Question.find({trainerId:req.user.id}).select("question").lean();
+  const drafts = items.map((item,index) => ({
+    risk: Math.max(0,...bank.concat(items.slice(0,index)).map(q=>similarity(item.question,q.question))),
     owner: req.user.id,
     item,
     source: {
@@ -49,6 +52,7 @@ router.delete("/:id", async (req, res) => {
 router.post("/:id/approve", async (req, res) => {
   const d = await Draft.findOne({ _id: req.params.id, owner: req.user.id });
   check(d, "Draft unavailable", 404);
+  check(d.risk<0.72 || req.body.confirmDuplicate===true,"Review similar question first",409);
   const fields = questionSchema.parse({
     ...d.item,
     topic: req.body.topic || "Reading",

@@ -1,3 +1,5 @@
 # Adaptive assessment checkpoints
 1. Base f6c4c86. Four fictional bilingual two-page lessons split by document, 14 labelled duplicate pairs and file hashes locked before evaluation. Existing suites started.
 2. PDF.js extracted four cloze items from each development PDF. Teacher-owned drafts are isolated until explicit approval. Original frontend 3/3 and API 10/10 passed after Mongo started.
+
+3. Local sparse embeddings and citation checks. The optional generator and separate judge share one credential and only receive bundled lessons. Remote model calls are mocked in CI.
