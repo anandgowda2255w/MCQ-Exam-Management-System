@@ -1,7 +1,7 @@
 name: CI
 on:
   push:
-    branches: [main]
+    branches: [main, feature/adaptive-exams]
   pull_request:
 
 permissions:
@@ -34,3 +34,4 @@ jobs:
         with: { node-version: 22, cache: npm, cache-dependency-path: backend/package-lock.json }
       - run: npm ci
       - run: npm test
+      - run: cd fixtures && sha256sum -c SHA256SUMS
