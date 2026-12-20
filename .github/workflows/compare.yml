@@ -1,0 +1,17 @@
+name: Offline model comparison
+on:
+  push:
+    branches: [feature/adaptive-exams]
+    paths: ['benchmarks/compare.py']
+permissions:
+  contents: read
+jobs:
+  embeddings:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: {python-version: '3.12'}
+      - run: pip install numpy onnxruntime tokenizers huggingface_hub
+      - run: HF_HUB_DISABLE_XET=1 HF_HUB_DOWNLOAD_TIMEOUT=120 python benchmarks/compare.py
