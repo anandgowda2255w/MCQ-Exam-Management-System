@@ -233,3 +233,20 @@ test("adaptive run resumes, rejects replay and reveals only after grading",async
  assert.equal((await student('/exams/'+id+'/tutor',{questionId:first.id})).body.locked,false);
  assert.equal((await call('POST','/exams/'+id+'/tutor',{as:'other',body:{questionId:first.id}})).body.locked,true);
 });
+
+test("review withholds a shared item through the other exam's submission grace",async()=>{
+ const {id,q1,q2}=await approvedExam("Completed");
+ const other=await approvedExam("Still open");
+ await Exam.updateOne({_id:other.id},{questionIds:[q1._id,other.q2._id]});
+ const result=await call("POST","/attempts",{as:"student",body:{examId:id,answers:{[q1._id]:0,[q2._id]:1}}});
+ assert.equal(result.status,201);
+ const review=async()=> (await call("GET","/exams/"+id,{as:"student"})).body.questionIds.map(q=>q._id);
+ const tutor=async()=> (await call("POST","/exams/"+id+"/tutor",{as:"student",body:{questionId:q1._id}})).body.locked;
+ assert.deepEqual(await review(),[q2._id]);
+ assert.equal(await tutor(),true);
+ await Exam.updateOne({_id:other.id},{expiryTime:new Date(Date.now()-5000)});
+ assert.equal(await tutor(),true);
+ await Exam.updateOne({_id:other.id},{expiryTime:new Date(Date.now()-70000)});
+ assert.equal(await tutor(),false);
+ assert.deepEqual(await review(),[q1._id,q2._id]);
+});

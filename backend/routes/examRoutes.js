@@ -11,7 +11,7 @@ const router = express.Router();
 async function withheld(studentId, ids) {
   const submitted = await Attempt.distinct("examId", {studentId});
   const shared = await Exam.distinct("questionIds", {
-    status:"approved", expiryTime:{$gt:new Date()}, _id:{$nin:submitted},
+    status:"approved", expiryTime:{$gte:new Date(Date.now()-60000)}, _id:{$nin:submitted},
     questionIds:{$in:ids}
   });
   return new Set(shared.map(String));
