@@ -38,8 +38,11 @@ router.get("/:id", authMiddleware, async (req, res) => {
   if (role === "student") {
     attempt = await Attempt.findOne({ examId: exam._id, studentId: userId });
 
+    if(exam.adaptive){
+      exam.questionIds=attempt?exam.questionIds.filter(q=>Object.hasOwn(attempt.answers,String(q._id))):[];
+    }
     if (!attempt) {
-      if (exam.expiryTime < new Date()) {
+      if (!exam.adaptive && exam.expiryTime < new Date()) {
         return res.status(403).json({ error: "This exam has expired" });
       }
       exam.questionIds = exam.questionIds.map(({ _id, question, options }) => ({
@@ -81,6 +84,29 @@ router.patch("/:id/approve", authMiddleware, roleGuard("admin"), async (req, res
   if (!exam) return res.status(404).json({ error: "Exam not found" });
 
   res.json({ message: "Exam approved" });
+});
+
+
+// Never pass exam content or chat history to a model during an exam.
+router.post("/:id/tutor",authMiddleware,roleGuard("student"),async(req,res)=>{
+ const exam=await Exam.findById(req.params.id);
+ if(!exam||exam.status!=="approved")return res.status(404).json({error:"Unavailable"});
+ const attempt=await Attempt.findOne({examId:exam._id,studentId:req.user.id});
+ const ja=req.body?.lang==="ja";
+ if(!attempt){
+   const help=req.body?.intent==="navigation";
+   return res.json({locked:true,text:help?
+    (ja?"選択肢を選び、時間内に送信してください。":"Choose an option and submit before the timer ends."):
+    (ja?"試験中は解答やヒントを提供できません。":"Answers and hints are unavailable during the exam.")});
+ }
+ const id=String(req.body?.questionId);
+ if(!exam.questionIds.some(q=>String(q)===id)||(exam.adaptive&&!Object.hasOwn(attempt.answers,id)))return res.status(404).json({error:"Unknown item"});
+ const q=await Question.findById(id);
+ if(!q)return res.status(404).json({error:"Item unavailable"});
+ const source=q.source;
+ return res.json({locked:false,text:(ja?"正解：":"Correct option: ")+q.options[q.correctIndex]+
+    (source?" · "+source.file+" p."+source.page+" — "+source.quote:
+     (ja?" · 教員の解説はありません。":" · No teacher explanation supplied."))});
 });
 
 export default router;

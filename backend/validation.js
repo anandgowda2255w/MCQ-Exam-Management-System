@@ -38,6 +38,7 @@ export const questionSchema = z
   .refine((q) => q.correctIndex < q.options.length, "Choose the correct option");
 
 export const examSchema = z.object({
+  adaptive:z.boolean().optional(),
   title: text("Title"),
   questionIds: z
     .array(objectId)

@@ -32,6 +32,7 @@ router.post("/", authMiddleware, roleGuard("student"), async (req, res) => {
   if (!exam || exam.status !== "approved")
     return res.status(400).json({ error: "Exam not available" });
 
+  if(exam.adaptive)return res.status(409).json({error:"Use adaptive submission"});
   if (exam.expiryTime.getTime() + SUBMIT_GRACE_MS < Date.now())
     return res.status(400).json({ error: "Exam expired" });
 

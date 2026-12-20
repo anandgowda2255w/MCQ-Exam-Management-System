@@ -1,3 +1,4 @@
+import adaptive from "./lab/adaptive.js";
 import studio from "./lab/studio.js";
 import express from "express";
 import cors from "cors";
@@ -16,6 +17,7 @@ app.use(cors());
 app.use("/api/studio",express.json({limit:"5mb"}),studio);
 app.use(express.json());
 
+app.use("/api/adaptive",adaptive);
 app.use("/api/auth", authRoutes);
 app.use("/api/users", userRoutes);
 app.use("/api/questions", questionRoutes);
