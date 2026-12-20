@@ -74,3 +74,17 @@
     font-family: 'Segoe UI', system-ui, -apple-system, sans-serif;
   }
 }
+
+.studio{background:white;color:#163449;border:1px solid #cfdfeb;border-radius:18px;padding:24px;margin:20px 0;box-shadow:0 6px 22px #1d44540a}
+.studio summary{font-size:1.16rem;font-weight:700;cursor:pointer}
+.studio p,.tutor{margin:12px 0;color:#536b7a;font-size:.9rem}
+.lab-actions{display:flex;align-items:center;flex-wrap:wrap;gap:10px;margin:14px 0}
+.lab-actions input{max-width:100%}
+.drafts{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,345px),1fr));gap:16px;margin-top:18px}
+.drafts article{background:#f6f9fc;border-radius:14px;border:1px solid #d8e4ec;padding:18px;overflow-wrap:anywhere}
+.drafts h3,.studio h2{font-weight:650;line-height:1.6;margin:12px 0}
+.studio h2{font-size:1.3rem}
+.studio small{color:#405e76;letter-spacing:.04em}
+.drafts blockquote{border-left:3px solid #188479;padding:6px 12px;margin:14px 0;color:#36546a}
+.opt,.key-opt{display:inline-block;padding:4px 10px;margin:3px;background:white;border-radius:7px;border:1px solid #d1dee9}
+.key-opt{background:#d0f3ea;color:#115849}

@@ -36,7 +36,7 @@ export const setSessionExpiredHandler = (handler: () => void) => {
 // Records as the server sends them
 export interface ApiUser { _id: string; name: string; email: string; role: UserRole; approved: boolean }
 export interface ApiQuestion extends Omit<Question, 'id'> { _id: string }
-export interface ApiExam {
+export interface ApiExam { adaptive?:boolean;
   _id: string;
   title: string;
   questionIds: string[];
@@ -64,7 +64,7 @@ export interface ApiExamDetail extends Omit<ApiExam, 'questionIds'> {
 }
 
 export type QuestionInput = Omit<Question, 'id' | 'trainerId'>;
-export interface ExamInput { title: string; questionIds: string[]; expiryTime: string }
+export interface ExamInput { adaptive?:boolean; title: string; questionIds: string[]; expiryTime: string }
 export interface RegisterInput { name: string; email: string; password: string; role: UserRole; inviteToken?: string }
 
 export async function request<T>(method: string, path: string, body?: unknown): Promise<T> {

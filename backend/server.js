@@ -5,7 +5,9 @@ import User from "./models/User.js";
 import app from "./app.js";
 
 await connectDB();
-await seedAdmin(User, process.env.ADMIN_PASSWORD);
+const demo=process.env.EXAM_DEMO==="1";
+await seedAdmin(User, process.env.ADMIN_PASSWORD || (demo?"Practice-225":undefined));
+if(demo) await (await import("./lab/seed.js")).seed();
 
 app.listen(PORT, () => {
   console.log(`Server running on port ${PORT}`);

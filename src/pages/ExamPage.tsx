@@ -1,3 +1,4 @@
+import {Adaptive,Tutor} from '../components/Adaptive';
 import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { useParams, useNavigate, useLocation, Navigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
@@ -61,6 +62,7 @@ const ExamLoader: React.FC<{ examId: string; userId: string; isStudent: boolean 
   }
   if (!exam) return <Layout><div className="empty-state"><h3>Loading exam…</h3></div></Layout>;
   if (exam.attempt || !isStudent) return <ExamReview exam={exam} />;
+  if(exam.adaptive)return <Layout><Adaptive id={exam._id} after={load}/></Layout>;
   return <ExamForm exam={exam} clockOffset={clockOffset} storageKey={`answers:${userId}:${examId}`} onSubmitted={load} />;
 };
 
@@ -124,7 +126,7 @@ const ExamForm: React.FC<{
 
   return (
     <Layout>
-      <div className="exam-header">
+      <Tutor examId={exam._id}/><div className="exam-header">
         <div>
           <h1 style={{ fontSize: '1.25rem', fontWeight: 700, margin: 0 }}>{exam.title}</h1>
           <span style={{ fontSize: '0.85rem', color: 'hsl(var(--muted-foreground))' }}>{answered} of {total} answered</span>
@@ -175,6 +177,7 @@ const ExamReview: React.FC<{ exam: ApiExamDetail }> = ({ exam }) => {
       {exam.questionIds.map((q, i) => (
         <div key={q._id} className="question-card">
           <div className="question-text">Q{i + 1}. {q.question}</div>
+          {attempt&&<Tutor examId={exam._id} questionId={q._id}/>}
           {q.options.map((opt, oi) => {
             const correct = oi === q.correctIndex;
             const wrong = !correct && oi === attempt?.answers[q._id];

@@ -25,6 +25,7 @@ const TrainerDashboard: React.FC = () => {
   const [filterTopic, setFilterTopic] = useState('');
   const [filterSeverity, setFilterSeverity] = useState('');
   const [selectedQs, setSelectedQs] = useState<Set<string>>(new Set());
+  const [adaptive,setAdaptive]=useState(false);
   const [examTitle, setExamTitle] = useState('');
   const [examExpiry, setExamExpiry] = useState('');
 
@@ -68,7 +69,7 @@ const TrainerDashboard: React.FC = () => {
     if (!examTitle || selectedQs.size === 0 || !examExpiry) return;
     try {
       await addExam({
-        title: examTitle,
+        title: examTitle, adaptive,
         questionIds: Array.from(selectedQs),
         // The input has no timezone, so convert from the teacher's local time
         expiryTime: new Date(examExpiry).toISOString(),
@@ -248,7 +249,7 @@ const TrainerDashboard: React.FC = () => {
       {tab === 'generate' && (
         <div>
           <div className="card" style={{ marginBottom: '1rem' }}>
-            <div className="card-title">Exam Details</div>
+            <div className="card-title">Exam Details</div><label><input type="checkbox" checked={adaptive} onChange={e=>setAdaptive(e.target.checked)}/> Adaptive · up to 10 questions. Choose a larger pool with varied difficulty.</label>
             <div className="grid-2">
               <div className="form-group">
                 <label className="form-label">Exam Title</label>

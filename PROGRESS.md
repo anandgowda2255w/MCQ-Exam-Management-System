@@ -5,3 +5,5 @@
 3. Local sparse embeddings and citation checks. The optional generator and separate judge share one credential and only receive bundled lessons. Remote model calls are mocked in CI.
 
 4. Persist one question at a time. Fixed vs adaptive simulation. Tutor uses server-side attempt state. Locked duplicate pilot: exact 10/14, sparse 8/14. Treat similarity as advisory.
+
+5. Added interactive teacher and student workflows, seeded demo, Docker and browser verification. On 1,000 simulated learners at ten items, ability RMSE was 0.7822 fixed and 0.6658 adaptive. This is simulation only.

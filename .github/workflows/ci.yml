@@ -35,3 +35,17 @@ jobs:
       - run: npm ci
       - run: npm test
       - run: cd fixtures && sha256sum -c SHA256SUMS
+
+  compose:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: {python-version: '3.12'}
+      - run: docker compose up --build -d --wait --wait-timeout 180
+      - run: pip install playwright
+      - run: CHROME_PATH=$(which google-chrome) CAPTURE_DEMO=1 python scripts/browser.py
+      - if: failure()
+        run: docker compose logs --tail 40
+      - if: always()
+        run: docker compose down

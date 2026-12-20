@@ -25,6 +25,7 @@ app.use("/api/exams", examRoutes);
 app.use("/api/attempts", attemptRoutes);
 app.use("/api/invites", inviteRoutes);
 
+app.get("/api/health",(_,res)=>res.json({ok:true}));
 app.use(notFound);
 app.use(errorHandler);
 

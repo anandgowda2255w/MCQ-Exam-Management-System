@@ -1,3 +1,4 @@
+import Studio from '../components/Studio';
 import React, { useEffect } from 'react';
 import { useAuth } from '../context/AuthContext';
 import { useData } from '../context/DataContext';
@@ -22,7 +23,7 @@ const Dashboard: React.FC = () => {
       <Navbar />
       <div className="page-container">
         {user.role === 'admin' && <AdminDashboard />}
-        {user.role === 'trainer' && <TrainerDashboard />}
+        {user.role === 'trainer' && <><Studio/><TrainerDashboard /></>}
         {user.role === 'student' && <StudentDashboard />}
       </div>
     </div>
