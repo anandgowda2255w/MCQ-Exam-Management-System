@@ -33,7 +33,7 @@ router.put("/:id", authMiddleware, roleGuard("trainer"), async (req, res) => {
   if (await Exam.exists({_id:{$in:examIds},adaptive:true,status:"approved"}) || await Attempt.exists({ examId: { $in: examIds } })) {
     return res
       .status(409)
-      .json({ error: "Students have already answered this question, so it can't be changed" });
+      .json({ error: "This question belongs to an approved adaptive exam or a submitted attempt" });
   }
 
   const question = await Question.findOneAndUpdate(

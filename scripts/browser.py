@@ -1,11 +1,9 @@
-import os,base64
+import os
 from playwright.sync_api import sync_playwright
 def capture(page,name):
     page.wait_for_timeout(400)
-    data=base64.b64encode(page.screenshot(type='jpeg',quality=76)).decode()
     if os.getenv('CAPTURE_DEMO'):
-        for pos in range(0,len(data),4000):
-            print('DEMOIMAGE_'+name+' '+data[pos:pos+4000])
+        page.screenshot(path=name+'.jpg',type='jpeg',quality=76)
 with sync_playwright() as pw:
     browser=pw.chromium.launch(executable_path=os.getenv('CHROME_PATH'),args=['--no-sandbox'])
     def login(role):

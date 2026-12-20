@@ -7,6 +7,16 @@ import { examSchema } from "../validation.js";
 
 const router = express.Router();
 
+// A completed test can share questions with another open assessment.
+async function withheld(studentId, ids) {
+  const submitted = await Attempt.distinct("examId", {studentId});
+  const shared = await Exam.distinct("questionIds", {
+    status:"approved", expiryTime:{$gt:new Date()}, _id:{$nin:submitted},
+    questionIds:{$in:ids}
+  });
+  return new Set(shared.map(String));
+}
+
 // Get exams
 router.get("/", authMiddleware, async (req, res) => {
   let filter = {};
@@ -40,6 +50,10 @@ router.get("/:id", authMiddleware, async (req, res) => {
 
     if(exam.adaptive){
       exam.questionIds=attempt?exam.questionIds.filter(q=>Object.hasOwn(attempt.answers,String(q._id))):[];
+    }
+    if (attempt) {
+      const pending = await withheld(userId,exam.questionIds.map(q=>q._id));
+      exam.questionIds = exam.questionIds.filter(q=>!pending.has(String(q._id)));
     }
     if (!attempt) {
       if (!exam.adaptive && exam.expiryTime < new Date()) {
@@ -101,6 +115,9 @@ router.post("/:id/tutor",authMiddleware,roleGuard("student"),async(req,res)=>{
  }
  const id=String(req.body?.questionId);
  if(!exam.questionIds.some(q=>String(q)===id)||(exam.adaptive&&!Object.hasOwn(attempt.answers,id)))return res.status(404).json({error:"Unknown item"});
+ if((await withheld(req.user.id,[id])).has(id)){
+   return res.json({locked:true,text:ja?"他の試験が終了するまで非公開です。":"Review opens when the other exam closes or you submit it."});
+ }
  const q=await Question.findById(id);
  if(!q)return res.status(404).json({error:"Item unavailable"});
  const source=q.source;
