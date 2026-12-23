@@ -13,7 +13,7 @@ const AdminDashboard: React.FC = () => {
   const [tab, setTab] = useState<'overview' | 'teachers' | 'exams' | 'results' | 'invites'>('overview');
   const [copiedLink, setCopiedLink] = useState('');
 
-  const pendingTeachers = users.filter(u => u.role === 'trainer' && !u.approved);
+  const pendingUsers = users.filter(u => u.role !== 'admin' && !u.approved);
   const approvedTeachers = users.filter(u => u.role === 'trainer' && u.approved);
   const students = users.filter(u => u.role === 'student');
   const pendingExams = exams.filter(e => e.status === 'pending');
@@ -38,7 +38,7 @@ const AdminDashboard: React.FC = () => {
       <div className="stats-grid">
         <div className="stat-card"><div className="stat-value">{approvedTeachers.length}</div><div className="stat-label">Teachers</div></div>
         <div className="stat-card accent"><div className="stat-value">{students.length}</div><div className="stat-label">Students</div></div>
-        <div className="stat-card warn"><div className="stat-value">{pendingTeachers.length}</div><div className="stat-label">Pending Approvals</div></div>
+        <div className="stat-card warn"><div className="stat-value">{pendingUsers.length}</div><div className="stat-label">Pending Approvals</div></div>
         <div className="stat-card"><div className="stat-value">{exams.length}</div><div className="stat-label">Total Exams</div></div>
       </div>
 
@@ -52,12 +52,12 @@ const AdminDashboard: React.FC = () => {
 
       {tab === 'overview' && (
         <div>
-          {pendingTeachers.length > 0 && (
+          {pendingUsers.length > 0 && (
             <div className="card" style={{ marginBottom: '1rem' }}>
-              <div className="card-title">Pending Teacher Approvals</div>
-              {pendingTeachers.map(t => (
+              <div className="card-title">Pending Accounts</div>
+              {pendingUsers.map(t => (
                 <div key={t.id} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '0.5rem 0', borderBottom: '1px solid hsl(var(--border))' }}>
-                  <div><strong>{t.name}</strong> — {t.email}</div>
+                  <div><strong>{t.name}</strong> — {t.email} ({t.role === 'trainer' ? 'teacher' : 'student'})</div>
                   <div style={{ display: 'flex', gap: '0.5rem' }}>
                     <button className="btn btn-accent btn-sm" onClick={() => run(approveUser(t.id))}>Approve</button>
                     <button className="btn btn-danger btn-sm" onClick={() => run(rejectUser(t.id))}>Reject</button>
@@ -77,7 +77,7 @@ const AdminDashboard: React.FC = () => {
               ))}
             </div>
           )}
-          {pendingTeachers.length === 0 && pendingExams.length === 0 && (
+          {pendingUsers.length === 0 && pendingExams.length === 0 && (
             <div className="empty-state"><h3>All caught up!</h3><p>No pending approvals.</p></div>
           )}
         </div>
@@ -147,7 +147,7 @@ const AdminDashboard: React.FC = () => {
               <tbody>
                 {attempts.map(a => {
                   const exam = exams.find(e => e.id === a.examId);
-                  const pct = Math.round((a.score / a.total) * 100);
+                  const pct = Math.round((a.score! / a.total!) * 100);
                   return (
                     <tr key={a.id}>
                       <td>{a.studentName}</td>

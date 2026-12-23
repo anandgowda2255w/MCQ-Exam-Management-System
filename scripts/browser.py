@@ -30,6 +30,7 @@ with sync_playwright() as pw:
     page=login('student')
     eid=page.evaluate("""async()=>{const {token}=JSON.parse(localStorage.getItem('session')); const response=await fetch('/api/exams',{headers:{Authorization:'Bearer '+token}});return (await response.json()).find(x=>x.adaptive)._id}""")
     page.goto('http://127.0.0.1:8080/exam/'+eid)
+    page.get_by_text('Start Exam',exact=True).click()
     page.locator('.studio .option-label').first.wait_for()
     page.get_by_text('Exam help',exact=True).click()
     page.locator('.tutor [role=status]').wait_for()

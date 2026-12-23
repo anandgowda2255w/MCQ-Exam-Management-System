@@ -28,6 +28,9 @@ const TrainerDashboard: React.FC = () => {
   const [adaptive,setAdaptive]=useState(false);
   const [examTitle, setExamTitle] = useState('');
   const [examExpiry, setExamExpiry] = useState('');
+  const [examStart, setExamStart] = useState('');
+  const [duration, setDuration] = useState('');
+  const [practice, setPractice] = useState(false);
 
   const myQuestions = questions.filter(q => q.trainerId === user!.id);
   const myExams = exams.filter(e => e.trainerId === user!.id);
@@ -73,9 +76,12 @@ const TrainerDashboard: React.FC = () => {
         questionIds: Array.from(selectedQs),
         // The input has no timezone, so convert from the teacher's local time
         expiryTime: new Date(examExpiry).toISOString(),
+        ...(examStart && { startTime: new Date(examStart).toISOString() }),
+        ...(duration && { durationMinutes: Number(duration) }),
+        practice,
       });
       toast.success('Exam created. It opens to students once an admin approves it.');
-      setExamTitle(''); setExamExpiry(''); setSelectedQs(new Set());
+      setExamTitle(''); setExamExpiry(''); setExamStart(''); setDuration(''); setPractice(false); setSelectedQs(new Set());
     } catch (err) {
       toast.error((err as Error).message);
     }
@@ -138,7 +144,7 @@ const TrainerDashboard: React.FC = () => {
                       <thead><tr><th>Student</th><th>Score</th><th>Date</th></tr></thead>
                       <tbody>
                         {examAttempts.map(a => {
-                          const pct = Math.round((a.score / a.total) * 100);
+                          const pct = Math.round((a.score! / a.total!) * 100);
                           return (
                             <tr key={a.id}>
                               <td>{a.studentName}</td>
@@ -250,6 +256,7 @@ const TrainerDashboard: React.FC = () => {
         <div>
           <div className="card" style={{ marginBottom: '1rem' }}>
             <div className="card-title">Exam Details</div><label><input type="checkbox" checked={adaptive} onChange={e=>setAdaptive(e.target.checked)}/> Adaptive · up to 10 questions. Choose a larger pool with varied difficulty.</label>
+            <label style={{ display: 'block' }}><input type="checkbox" checked={practice} onChange={e => setPractice(e.target.checked)} /> Practice · show answers right after submitting. Leave off for a real exam.</label>
             <div className="grid-2">
               <div className="form-group">
                 <label className="form-label">Exam Title</label>
@@ -258,6 +265,14 @@ const TrainerDashboard: React.FC = () => {
               <div className="form-group">
                 <label className="form-label">Expiry Date & Time</label>
                 <input className="form-input" type="datetime-local" value={examExpiry} onChange={e => setExamExpiry(e.target.value)} />
+              </div>
+              <div className="form-group">
+                <label className="form-label" htmlFor="exam-start">Opens (optional)</label>
+                <input id="exam-start" className="form-input" type="datetime-local" value={examStart} onChange={e => setExamStart(e.target.value)} />
+              </div>
+              <div className="form-group">
+                <label className="form-label" htmlFor="exam-duration">Minutes per student (optional)</label>
+                <input id="exam-duration" className="form-input" type="number" min={1} max={1440} value={duration} onChange={e => setDuration(e.target.value)} />
               </div>
             </div>
           </div>

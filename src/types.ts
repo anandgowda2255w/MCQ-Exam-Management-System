@@ -25,7 +25,10 @@ export interface Exam {
   questionIds: string[];
   trainerId: string;
   createdAt: string;
+  startTime?: string;
   expiryTime: string;
+  durationMinutes?: number;
+  practice?: boolean;
   status: 'pending' | 'approved' | 'expired';
   link: string;
 }
@@ -34,9 +37,11 @@ export interface Attempt {
   id: string;
   examId: string;
   studentName: string;
-  answers: Record<string, number>;
-  score: number;
-  total: number;
+  // Left out, and sealed set, until the exam closes
+  answers?: Record<string, number>;
+  score?: number;
+  total?: number;
+  sealed?: boolean;
   submittedAt: string;
 }
 

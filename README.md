@@ -9,10 +9,10 @@ Teachers turn Japanese or English text PDFs into reviewable questions. Students 
 From the repository root with Docker Compose v2 installed, run
 
 ```sh
-docker compose up
+docker compose -f docker-compose.yml -f docker-compose.demo.yml up --build
 ```
 
-Open http://localhost:8080 after the API is healthy. No key or model download is required. MongoDB persists in a named volume. Stop with `docker compose down`. For another fresh demo, use a new Compose project name after stopping the original.
+Open http://localhost:8080 after the API is healthy. No key or model download is required. MongoDB persists in a named volume. Stop with `docker compose -p mcq-demo down`.
 
 | Login | Action |
 |---|---|
@@ -22,7 +22,20 @@ Open http://localhost:8080 after the API is healthy. No key or model download is
 
 All three demo passwords are `Practice-225`. The synthetic arithmetic exam expires 30 days after seeding. Each student gets one submission. Newly approved PDF questions must be included in a new exam to appear in student review.
 
-**Local demonstration only.** Keep the loopback binding. For a separate installation start with a fresh database, set `EXAM_DEMO=0`, a strong random `JWT_SECRET` and a unique initial `ADMIN_PASSWORD`. Turning off seeding leaves existing users intact. Use only synthetic material for this demo. The database stores source quotes and student responses.
+**Local demonstration only.** The demo passwords are public, so keep the loopback binding and use only synthetic material.
+
+## Run it for real
+
+```sh
+cp .env.example .env    # then set JWT_SECRET and ADMIN_PASSWORD
+docker compose up --build -d
+```
+
+- The API refuses to start in production without a `JWT_SECRET` of 32 or more characters, without `ADMIN_PASSWORD` on first start, or with demo mode on. It also shuts out demo accounts left in the database.
+- Put an HTTPS reverse proxy in front of `127.0.0.1:8080` and set `TRUST_PROXY=2`, so login limits count each visitor.
+- Anyone can register as a student. Set `STUDENT_APPROVAL=1` to have an admin approve each one.
+- Back up the `examdata` volume, for example with `docker compose exec db mongodump --archive --db assessment > backup.archive`. It holds source quotes and student responses.
+- There is no password reset yet. An admin must remove the account and the user registers again.
 
 ## Architecture
 
@@ -49,7 +62,7 @@ flowchart TD
 - **Authoring.** PDF.js extracts text by page. Local generation blanks a term and draws distractors from other sentences. The validator checks option uniqueness, page and quote presence, and that only the keyed option occurs in the quote. The draft keeps the source hash, filename, page and excerpt. Editing an approved question clears its provenance. Literal support cannot establish pedagogical quality.
 - **Duplicate detection.** Normalize Unicode with NFKC, lowercase and strip punctuation. Check equality first. Sparse character bigram and trigram vectors flag possible matches at cosine ≥ 0.72 in the teacher's bank and earlier items in the batch. Confirmation is required for warnings. Similarity can confuse different weekdays. Scores reflect the bank at draft creation.
 - **Adaptive selection.** Fit a one-parameter logistic model with P(correct) = sigmoid(ability − difficulty). A standard normal prior stabilizes early estimates. Prefer uncovered topics, then the unused item nearest estimated ability. Each accepted response advances a server-side step atomically. The exam closes after at most ten items or on the next request after expiry. Teacher labels map to −1.4, 0 and +1.4. These are provisional values. Students receive a raw score.
-- **Tutor.** Before submission a server rule returns navigation or a refusal in Japanese or English. No prompt reaches an LLM. After submission it can show the correct choice and available source evidence. Adaptive review is limited to answered items. Shared items are withheld while another approved exam containing them is open and unsubmitted. Separate question copies and previously seen content remain an exam design risk.
+- **Tutor.** Before submission a server rule returns navigation or a refusal in Japanese or English. No prompt reaches an LLM. After the exam closes, or right after submission in a practice exam, it can show the correct choice and available source evidence. Adaptive review is limited to answered items. Shared items are withheld while another approved exam containing them is open. Separate question copies and previously seen content remain an exam design risk.
 
 ## Measurements on synthetic fixtures
 
@@ -134,7 +147,10 @@ In the API and the database the teacher role is called `trainer` (for example `"
 ## How exams are protected
 
 - Logins use signed tokens, and the server looks up the user's role on every request.
-- Correct answers are not sent to a student until they have submitted, and the server does the grading.
+- Answers and scores stay hidden until the exam closes, even after submitting, so nobody can submit from a second account and pass the answers on. Teachers can mark an exam as practice to show results at once.
+- Questions are only sent once a student starts. An optional opening time and time limit per student are enforced by the server.
+- Questions can't be changed after an admin approves an exam that uses them.
+- Teacher invite links work once and expire after 7 days.
 - A database index allows one attempt per student per exam.
 - For fixed exams, answers are saved in the browser as the student works, and submitted automatically when time runs out.
 
@@ -150,6 +166,7 @@ All routes start with `/api` and, except for health, login and register, need an
 | `POST /questions`, `PUT /questions/:id`, `DELETE /questions/:id` | Teacher |
 | `GET /exams`, `GET /exams/:id` | Signed in |
 | `POST /exams` | Teacher |
+| `POST /exams/:id/start` | Student |
 | `PATCH /exams/:id/approve` | Admin |
 | `GET /attempts` | Signed in |
 | `POST /attempts` | Student |

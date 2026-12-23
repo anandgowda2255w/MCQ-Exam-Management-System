@@ -10,6 +10,8 @@ const StudentDashboard: React.FC = () => {
     e => new Date(e.expiryTime) > new Date() && !myAttempts.some(a => a.examId === e.id)
   );
 
+  const scored = myAttempts.filter(a => !a.sealed);
+
   const attemptedExams = myAttempts.map(a => {
     const exam = exams.find(e => e.id === a.examId);
     return { ...a, exam };
@@ -32,12 +34,12 @@ const StudentDashboard: React.FC = () => {
 
         <div className="stat-card warn">
           <div className="stat-value">
-            {myAttempts.length > 0
+            {scored.length > 0
               ? Math.round(
-                  myAttempts.reduce(
-                    (s, a) => s + (a.score / a.total) * 100,
+                  scored.reduce(
+                    (s, a) => s + (a.score! / a.total!) * 100,
                     0
-                  ) / myAttempts.length
+                  ) / scored.length
                 )
               : 0}
             %
@@ -62,12 +64,15 @@ const StudentDashboard: React.FC = () => {
                     marginBottom: '0.75rem'
                   }}
                 >
-                  {e.questionIds.length} questions · Expires{' '}
+                  {e.questionIds.length} questions
+                  {e.durationMinutes ? ` · ${e.durationMinutes} min` : ''}
+                  {e.startTime && new Date(e.startTime) > new Date() ? ` · Opens ${new Date(e.startTime).toLocaleString()}` : ''}
+                  {' '}· Expires{' '}
                   {new Date(e.expiryTime).toLocaleString()}
                 </p>
 
                 <Link to={`/exam/${e.id}`} className="btn btn-primary">
-                  Start Exam
+                  Open Exam
                 </Link>
               </div>
             ))}
@@ -96,7 +101,7 @@ const StudentDashboard: React.FC = () => {
 
           <tbody>
             {attemptedExams.map(a => {
-              const pct = Math.round((a.score / a.total) * 100);
+              const pct = Math.round((a.score! / a.total!) * 100);
 
               return (
                 <tr key={a.id}>
@@ -104,21 +109,23 @@ const StudentDashboard: React.FC = () => {
 
                   <td>
                     <span>
-                      {a.score}/{a.total} ({pct}%)
+                      {a.sealed ? 'After the exam closes' : `${a.score}/${a.total} (${pct}%)`}
                     </span>
                   </td>
 
                   <td>
                     <span
                       className={`badge ${
-                        pct >= 70
+                        a.sealed
+                          ? 'badge-primary'
+                          : pct >= 70
                           ? 'badge-accent'
                           : pct >= 40
                           ? 'badge-warn'
                           : 'badge-danger'
                       }`}
                     >
-                      {pct >= 70 ? 'Pass' : pct >= 40 ? 'Average' : 'Fail'}
+                      {a.sealed ? 'Submitted' : pct >= 70 ? 'Pass' : pct >= 40 ? 'Average' : 'Fail'}
                     </span>
                   </td>
 

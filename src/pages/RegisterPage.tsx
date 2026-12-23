@@ -14,13 +14,15 @@ const RegisterPage: React.FC = () => {
   const [password, setPassword] = useState('');
   const [role, setRole] = useState<'student' | 'trainer'>(inviteToken ? 'trainer' : 'student');
   const [error, setError] = useState('');
+  const [approved, setApproved] = useState(true);
   const [success, setSuccess] = useState(false);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError('');
     try {
-      await register({ name, email, password, role, inviteToken });
+      const { approved } = await register({ name, email, password, role, inviteToken });
+      setApproved(approved);
       setSuccess(true);
     } catch (err) {
       setError((err as Error).message);
@@ -33,7 +35,7 @@ const RegisterPage: React.FC = () => {
         <div className="login-card">
           <h1>Registration Successful</h1>
           <p className="subtitle">
-            {role === 'trainer' && !inviteToken
+            {!approved
               ? 'Your account is pending admin approval. You will be able to login once approved.'
               : 'You can now sign in with your credentials.'}
           </p>

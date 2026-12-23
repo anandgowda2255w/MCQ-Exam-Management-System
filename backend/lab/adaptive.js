@@ -5,6 +5,8 @@ import Attempt from '../models/Attempt.js';
 import {authMiddleware,roleGuard} from '../middleware/authMiddleware.js';
 import {choose,difficulty} from './irt.js';
 import {check} from './lessons.js';
+import {begin} from '../models/Sitting.js';
+import {deadline,hasOpened} from '../exams/policy.js';
 
 const Run=mongoose.model('AdaptiveRun',new mongoose.Schema({
   _id:String, step:{type:Number,default:0}, history:[Object], closed:Boolean
@@ -16,10 +18,13 @@ router.post('/:id',async(req,res)=>{
  check(exam?.adaptive&&exam.status==='approved','Unavailable exam',404);
  const filter={examId:exam._id,studentId:req.user.id};
  if(await Attempt.exists(filter))return res.json({done:true});
+ check(hasOpened(exam),"This exam hasn't opened yet",403);
+ const {startedAt}=await begin(exam._id,req.user.id);
+ const ends=deadline(exam,startedAt);
  const key=req.user.id+':'+exam._id;
  let run=await Run.findOneAndUpdate({_id:key},{$setOnInsert:{step:0,history:[],closed:false}},{upsert:true,returnDocument:'after'});
  const limit=Math.min(10,exam.questionIds.length);
- const expired=Date.now()>=Number(exam.expiryTime);
+ const expired=Date.now()>=ends;
  if(!run.closed){
    const q=choose(exam.questionIds,run.history);
    if(expired||req.body?.id!==undefined){
@@ -42,6 +47,6 @@ router.post('/:id',async(req,res)=>{
     return res.json({done:true});
  }
  const {_id,question,options}=choose(exam.questionIds,run.history);
- res.json({id:_id,question,options,number:run.history.length+1,limit,remaining:Math.max(0,Number(exam.expiryTime)-Date.now())});
+ res.json({id:_id,question,options,number:run.history.length+1,limit,remaining:Math.max(0,ends-Date.now())});
 });
 export default router;

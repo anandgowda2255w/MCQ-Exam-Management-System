@@ -7,7 +7,7 @@ interface AuthContextType {
   user: User | null;
   users: User[];
   login: (identifier: string, password: string) => Promise<void>;
-  register: (data: RegisterInput) => Promise<void>;
+  register: (data: RegisterInput) => Promise<{ approved: boolean }>;
   logout: () => void;
   approveUser: (userId: string) => Promise<void>;
   rejectUser: (userId: string) => Promise<void>;
@@ -35,7 +35,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   }, []);
 
   const register = useCallback(async (data: RegisterInput) => {
-    await api.register(data);
+    return api.register(data);
   }, []);
 
   const fetchUsers = useCallback(async () => {

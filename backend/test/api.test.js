@@ -9,6 +9,9 @@ import app from "../app.js";
 import User from "../models/User.js";
 import Exam from "../models/Exam.js";
 import Attempt from "../models/Attempt.js";
+import { closeDemoAccounts, DEMO_PASSWORD } from "../config/seedAdmin.js";
+import Invite from "../models/Invite.js";
+import Sitting from "../models/Sitting.js";
 
 const MONGO = process.env.TEST_MONGO_SERVER || "mongodb://127.0.0.1:27017";
 const PASSWORD = "test-password";
@@ -49,12 +52,17 @@ const question = (text, correctIndex = 1) => ({
   severity: "easy",
 });
 
-async function approvedExam(title = "Exam") {
+const start = (id, as = "student") => call("POST", `/exams/${id}/start`, { as });
+
+// Move an exam past its closing time and the submission grace
+const close = (id) => Exam.updateOne({ _id: id }, { expiryTime: new Date(Date.now() - 120e3) });
+
+async function approvedExam(title = "Exam", extra = {}) {
   const q1 = (await call("POST", "/questions", { as: "trainer", body: question("Q1") })).body;
   const q2 = (await call("POST", "/questions", { as: "trainer", body: question("Q2", 2) })).body;
   const exam = await call("POST", "/exams", {
     as: "trainer",
-    body: { title, questionIds: [q1._id, q2._id], expiryTime: new Date(Date.now() + 3600e3) },
+    body: { title, questionIds: [q1._id, q2._id], expiryTime: new Date(Date.now() + 3600e3), ...extra },
   });
   assert.equal(exam.status, 201);
   await call("PATCH", `/exams/${exam.body._id}/approve`, { as: "admin" });
@@ -65,7 +73,7 @@ before(async () => {
   await mongoose.connect(MONGO, {
     dbName: `assessment_test_${crypto.randomBytes(6).toString("hex")}`,
   });
-  await Promise.all([User.init(), Attempt.init()]);
+  await Promise.all([User.init(), Attempt.init(), Sitting.init()]);
   await new Promise((resolve) => (server = app.listen(0, "127.0.0.1", resolve)));
   base = `http://127.0.0.1:${server.address().port}/api`;
 
@@ -133,10 +141,19 @@ test("trainers wait for approval unless invited, and an invite works once", asyn
   assert.equal((await register("second", "trainer", { inviteToken: invite.token })).status, 400);
 });
 
-test("students only see answers after submitting, and the server does the grading", async () => {
+test("students only see answers after the exam closes, and the server does the grading", async () => {
   const { id, q1, q2 } = await approvedExam();
 
   assert.equal((await call("GET", "/questions", { as: "student" })).status, 403);
+  const closed = await call("GET", `/exams/${id}`, { as: "student" });
+  assert.equal(closed.body.notStarted, true);
+  assert.deepEqual(closed.body.questionIds, []);
+  assert.equal(
+    (await call("POST", "/attempts", { as: "student", body: { examId: id, answers: {} } })).status,
+    403,
+  );
+
+  assert.equal((await start(id)).status, 200);
   const open = await call("GET", `/exams/${id}`, { as: "student" });
   assert.equal(open.body.questionIds.length, 2);
   assert.ok(!JSON.stringify(open.body).includes("correctIndex"));
@@ -146,12 +163,24 @@ test("students only see answers after submitting, and the server does the gradin
     body: { examId: id, answers: { [q1._id]: 1, [q2._id]: 0 }, score: 99 },
   });
   assert.equal(submitted.status, 201);
-  assert.equal(submitted.body.score, 1);
-  assert.equal(submitted.body.total, 2);
+  assert.equal(submitted.body.sealed, true);
+
+  // Nothing reveals the answers while others can still submit
+  const seen = JSON.stringify([
+    submitted.body,
+    (await call("GET", `/exams/${id}`, { as: "student" })).body,
+    (await call("GET", "/attempts", { as: "student" })).body.filter((a) => a.examId === id),
+    (await call("POST", `/exams/${id}/tutor`, { as: "student", body: { questionId: q1._id } })).body,
+  ]);
+  assert.doesNotMatch(seen, /correctIndex|"score"|Correct option/);
+  assert.equal((await start(id)).body.attempt.sealed, true);
+
+  await close(id);
 
   const result = await call("GET", `/exams/${id}`, { as: "student" });
   assert.equal(result.body.questionIds[0].correctIndex, 1);
   assert.equal(result.body.attempt.score, 1);
+  assert.equal(result.body.attempt.total, 2);
 
   const list = await call("GET", "/attempts", { as: "trainer" });
   assert.ok(list.body.some((a) => a.studentId.name === "student"));
@@ -165,6 +194,7 @@ test("students only see answers after submitting, and the server does the gradin
 
 test("simultaneous submissions save one attempt", async () => {
   const { id } = await approvedExam();
+  await start(id, "other");
   const results = await Promise.all(
     Array.from({ length: 5 }, () =>
       call("POST", "/attempts", { as: "other", body: { examId: id, answers: {} } })
@@ -177,8 +207,10 @@ test("auto-submit works just after expiry, but not later", async () => {
   const { id } = await approvedExam();
   const submit = (as) => call("POST", "/attempts", { as, body: { examId: id, answers: {} } });
 
+  await start(id);
+  await start(id, "other");
   await Exam.updateOne({ _id: id }, { expiryTime: new Date(Date.now() - 5e3) });
-  assert.equal((await call("GET", `/exams/${id}`, { as: "student" })).status, 403);
+  assert.equal((await start(id, "leaver2")).status, 401);
   assert.equal((await submit("student")).status, 201);
 
   await Exam.updateOne({ _id: id }, { expiryTime: new Date(Date.now() - 120e3) });
@@ -211,7 +243,7 @@ test("teacher-only draft bank and citation approval", async () => {
 
 test("adaptive run resumes, rejects replay and reveals only after grading",async()=>{
  const {id}=await approvedExam("Adaptive");
- await Exam.updateOne({_id:id},{adaptive:true});
+ await Exam.updateOne({_id:id},{adaptive:true,practice:true});
  const student=(path,body={})=>call('POST',path,{as:'student',body});
  const next=body=>student('/adaptive/'+id,body);
  const before=await call('GET','/exams/'+id,{as:'student'});
@@ -237,9 +269,11 @@ test("adaptive run resumes, rejects replay and reveals only after grading",async
 test("review withholds a shared item through the other exam's submission grace",async()=>{
  const {id,q1,q2}=await approvedExam("Completed");
  const other=await approvedExam("Still open");
+ await start(id);
  await Exam.updateOne({_id:other.id},{questionIds:[q1._id,other.q2._id]});
  const result=await call("POST","/attempts",{as:"student",body:{examId:id,answers:{[q1._id]:0,[q2._id]:1}}});
  assert.equal(result.status,201);
+ await close(id);
  const review=async()=> (await call("GET","/exams/"+id,{as:"student"})).body.questionIds.map(q=>q._id);
  const tutor=async()=> (await call("POST","/exams/"+id+"/tutor",{as:"student",body:{questionId:q1._id}})).body.locked;
  assert.deepEqual(await review(),[q2._id]);
@@ -249,4 +283,72 @@ test("review withholds a shared item through the other exam's submission grace",
  await Exam.updateOne({_id:other.id},{expiryTime:new Date(Date.now()-70000)});
  assert.equal(await tutor(),false);
  assert.deepEqual(await review(),[q1._id,q2._id]);
+});
+
+test("practice exams show the result at once", async () => {
+  const { id, q1 } = await approvedExam("Practice", { practice: true });
+  await start(id);
+  const { body } = await call("POST", "/attempts", {
+    as: "student",
+    body: { examId: id, answers: { [q1._id]: 1 } },
+  });
+  assert.equal(body.score, 1);
+});
+
+test("the exam opens on time and each student's own clock runs on the server", async () => {
+  const later = await approvedExam("Later", { startTime: new Date(Date.now() + 60e3) });
+  assert.equal((await start(later.id)).status, 403);
+  assert.deepEqual((await call("GET", `/exams/${later.id}`, { as: "student" })).body.questionIds, []);
+
+  const { id } = await approvedExam("Timed", { durationMinutes: 10 });
+  const first = (await start(id)).body.endsAt;
+  assert.ok(Math.abs(new Date(first) - Date.now() - 600e3) < 5e3);
+  assert.equal((await start(id)).body.endsAt, first, "starting again doesn't add time");
+
+  await Sitting.updateOne({ examId: id }, { startedAt: new Date(Date.now() - 12 * 60e3) });
+  const late = await call("POST", "/attempts", { as: "student", body: { examId: id, answers: {} } });
+  assert.equal(late.status, 400);
+});
+
+test("questions are locked as soon as an admin approves the exam", async () => {
+  const { id, q1 } = await approvedExam("Locked");
+  const edit = await call("PUT", `/questions/${q1._id}`, { as: "trainer", body: question("changed") });
+  assert.equal(edit.status, 409);
+  assert.equal((await call("PATCH", `/exams/${id}/approve`, { as: "admin" })).status, 404);
+});
+
+test("old invites expire, and emails ignore case", async () => {
+  const { body: invite } = await call("POST", "/invites", { as: "admin" });
+  await Invite.collection.updateOne(
+    { token: invite.token },
+    { $set: { createdAt: new Date(Date.now() - 8 * 86400e3) } },
+  );
+  assert.equal((await register("tardy", "trainer", { inviteToken: invite.token })).status, 400);
+  assert.equal((await register("STUDENT", "student")).status, 409);
+  assert.equal((await login("student", "Student@Example.com")).status, 200);
+});
+
+test("other websites get no CORS access", async () => {
+  const res = await fetch(base + "/health", { headers: { Origin: "https://evil.example" } });
+  assert.notEqual(res.headers.get("access-control-allow-origin"), "*");
+  assert.notEqual(res.headers.get("access-control-allow-origin"), "https://evil.example");
+  assert.equal(res.headers.get("x-content-type-options"), "nosniff");
+});
+
+test("a real installation shuts out the public demo accounts", async () => {
+  await User.create({
+    name: "Demo", email: "student@demo.invalid", role: "student", approved: true,
+    password: await bcrypt.hash(PASSWORD, 4),
+  });
+  await closeDemoAccounts(User, PASSWORD);
+  assert.equal((await login("demo", "student@demo.invalid")).status, 403);
+
+  const admin = await User.findOne({ email: "admin" });
+  const original = admin.password;
+  admin.password = await bcrypt.hash(DEMO_PASSWORD, 4);
+  await admin.save();
+  await assert.rejects(closeDemoAccounts(User, undefined), /ADMIN_PASSWORD/);
+  await closeDemoAccounts(User, "a new password");
+  assert.ok(await bcrypt.compare("a new password", (await User.findOne({ email: "admin" })).password));
+  await User.updateOne({ email: "admin" }, { password: original });
 });

@@ -1,0 +1,9 @@
+# Synthetic demo with public passwords. Never expose it to a network:
+#   docker compose -f docker-compose.yml -f docker-compose.demo.yml up --build
+# The separate project name keeps demo accounts out of a real installation's database.
+name: mcq-demo
+services:
+  api:
+    environment:
+      NODE_ENV: development
+      EXAM_DEMO: 1

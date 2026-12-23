@@ -16,7 +16,7 @@ export const loginSchema = z.object({
 
 export const registerSchema = z.object({
   name: text("Name"),
-  email: z.string({ message: "Email is required" }).trim().email("Enter a valid email"),
+  email: z.string({ message: "Email is required" }).trim().toLowerCase().email("Enter a valid email"),
   // bcrypt only uses the first 72 bytes
   password: z
     .string({ message: "Password is required" })
@@ -39,6 +39,14 @@ export const questionSchema = z
 
 export const examSchema = z.object({
   adaptive:z.boolean().optional(),
+  practice: z.boolean().optional(),
+  startTime: z.coerce.date({ message: "Invalid start time" }).optional(),
+  durationMinutes: z
+    .number({ message: "Invalid duration" })
+    .int()
+    .min(1, "Allow at least one minute")
+    .max(1440, "Duration can't be longer than a day")
+    .optional(),
   title: text("Title"),
   questionIds: z
     .array(objectId)
@@ -47,7 +55,7 @@ export const examSchema = z.object({
   expiryTime: z.coerce
     .date({ message: "Invalid expiry time" })
     .refine((d) => d > new Date(), "Expiry time must be in the future"),
-});
+}).refine((e) => !e.startTime || e.startTime < e.expiryTime, "The exam must open before it closes");
 
 export const attemptSchema = z.object({
   examId: objectId,

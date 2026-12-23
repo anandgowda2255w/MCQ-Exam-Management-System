@@ -44,16 +44,17 @@ const ExamLoader: React.FC<{ examId: string; userId: string; isStudent: boolean 
   const [clockOffset, setClockOffset] = useState(0);
   const [error, setError] = useState('');
 
-  const load = useCallback(async () => {
+  const receive = useCallback(async (request: Promise<ApiExamDetail>) => {
     try {
-      const data = await api.getExam(examId);
+      const data = await request;
       setClockOffset(new Date(data.serverTime).getTime() - Date.now());
       setExam(data);
       setError('');
     } catch (e) {
       setError((e as Error).message);
     }
-  }, [examId]);
+  }, []);
+  const load = useCallback(() => receive(api.getExam(examId)), [receive, examId]);
 
   useEffect(() => { load(); }, [load]);
 
@@ -61,9 +62,54 @@ const ExamLoader: React.FC<{ examId: string; userId: string; isStudent: boolean 
     return <Layout><div className="empty-state"><h3>{error}</h3><button className="btn btn-outline" onClick={load}>Try again</button></div></Layout>;
   }
   if (!exam) return <Layout><div className="empty-state"><h3>Loading exam…</h3></div></Layout>;
+  if (exam.attempt?.sealed) return <Submitted exam={exam} />;
+  if (exam.notStarted) return <StartScreen exam={exam} onStart={() => receive(api.startExam(examId))} />;
   if (exam.attempt || !isStudent) return <ExamReview exam={exam} />;
   if(exam.adaptive)return <Layout><Adaptive id={exam._id} after={load}/></Layout>;
   return <ExamForm exam={exam} clockOffset={clockOffset} storageKey={`answers:${userId}:${examId}`} onSubmitted={load} />;
+};
+
+const StartScreen: React.FC<{ exam: ApiExamDetail; onStart: () => Promise<void> }> = ({ exam, onStart }) => {
+  const [starting, setStarting] = useState(false);
+  const opensAt = exam.startTime ? new Date(exam.startTime) : null;
+  const opened = !opensAt || opensAt <= new Date(exam.serverTime);
+
+  const start = async () => {
+    setStarting(true);
+    await onStart();
+    setStarting(false);
+  };
+
+  return (
+    <Layout>
+      <h1 className="section-title">{exam.title}</h1>
+      <div className="card">
+        <p>{exam.adaptive ? 'Up to 10' : exam.questionCount} questions. Closes {new Date(exam.expiryTime).toLocaleString()}.</p>
+        <p>
+          {exam.durationMinutes
+            ? `You have ${exam.durationMinutes} minutes once you start. The clock keeps running if you leave the page.`
+            : 'You have until the exam closes.'}
+        </p>
+        <p>You can submit once.</p>
+        {opened
+          ? <button className="btn btn-primary btn-lg" onClick={start} disabled={starting}>{starting ? 'Starting…' : 'Start Exam'}</button>
+          : <p role="status">Opens {opensAt!.toLocaleString()}. Refresh the page then.</p>}
+      </div>
+    </Layout>
+  );
+};
+
+const Submitted: React.FC<{ exam: ApiExamDetail }> = ({ exam }) => {
+  const navigate = useNavigate();
+  return (
+    <Layout>
+      <div className="empty-state">
+        <h3>Submitted: {exam.title}</h3>
+        <p>Your answers are saved. Results open {new Date(exam.resultsAt!).toLocaleString()}, after everyone has finished.</p>
+        <button className="btn btn-primary btn-lg" onClick={() => navigate('/dashboard')}>Back to Dashboard</button>
+      </div>
+    </Layout>
+  );
 };
 
 const ExamForm: React.FC<{
@@ -72,9 +118,10 @@ const ExamForm: React.FC<{
   storageKey: string;
   onSubmitted: () => Promise<void>;
 }> = ({ exam, clockOffset, storageKey, onSubmitted }) => {
+  const endsAt = exam.endsAt || exam.expiryTime;
   const secondsLeft = useCallback(
-    () => Math.max(0, Math.floor((new Date(exam.expiryTime).getTime() - Date.now() - clockOffset) / 1000)),
-    [exam.expiryTime, clockOffset],
+    () => Math.max(0, Math.floor((new Date(endsAt).getTime() - Date.now() - clockOffset) / 1000)),
+    [endsAt, clockOffset],
   );
 
   const [answers, setAnswers] = useState<Answers>(() => loadAnswers(storageKey));
@@ -160,7 +207,7 @@ const ExamForm: React.FC<{
 const ExamReview: React.FC<{ exam: ApiExamDetail }> = ({ exam }) => {
   const navigate = useNavigate();
   const { attempt } = exam;
-  const pct = attempt ? Math.round((attempt.score / attempt.total) * 100) : 0;
+  const pct = attempt ? Math.round((attempt.score! / attempt.total!) * 100) : 0;
 
   return (
     <Layout>
@@ -180,7 +227,7 @@ const ExamReview: React.FC<{ exam: ApiExamDetail }> = ({ exam }) => {
           {attempt&&<Tutor examId={exam._id} questionId={q._id}/>}
           {q.options.map((opt, oi) => {
             const correct = oi === q.correctIndex;
-            const wrong = !correct && oi === attempt?.answers[q._id];
+            const wrong = !correct && oi === attempt?.answers?.[q._id];
             return (
               <div key={oi} className={`option-label ${correct ? 'correct' : wrong ? 'wrong' : ''}`}>
                 <span>{String.fromCharCode(65 + oi)}. {opt}</span>

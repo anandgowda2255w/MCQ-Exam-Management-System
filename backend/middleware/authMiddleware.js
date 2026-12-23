@@ -19,7 +19,7 @@ export const authMiddleware = async (req, res, next) => {
 
   // The role comes from the database, so deleted or changed accounts lose access at once
   const user = await User.findById(payload.sub);
-  if (!user || (user.role === "trainer" && !user.approved)) {
+  if (!user || (user.role !== "admin" && !user.approved)) {
     return res.status(401).json({ error: "Please sign in again" });
   }
 

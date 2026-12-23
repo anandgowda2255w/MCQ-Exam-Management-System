@@ -2,12 +2,11 @@ import express from "express";
 import Attempt from "../models/Attempt.js";
 import Exam from "../models/Exam.js";
 import { authMiddleware, roleGuard } from "../middleware/authMiddleware.js";
+import Sitting from "../models/Sitting.js";
+import { deadline, resultsAt, resultsReleased, sealed, SUBMIT_GRACE_MS } from "../exams/policy.js";
 import { attemptSchema } from "../validation.js";
 
 const router = express.Router();
-
-// Exams submit themselves when time runs out, so allow for a slow network
-const SUBMIT_GRACE_MS = 60 * 1000;
 
 // Get attempts
 router.get("/", authMiddleware, async (req, res) => {
@@ -20,7 +19,12 @@ router.get("/", authMiddleware, async (req, res) => {
     filter = { examId: { $in: trainerExams.map((e) => e._id) } };
   }
 
-  res.json(await Attempt.find(filter).populate("studentId", "name"));
+  const attempts = await Attempt.find(filter).populate("studentId", "name").lean();
+  if (req.user.role !== "student") return res.json(attempts);
+
+  const exams = await Exam.find({ _id: { $in: attempts.map((a) => a.examId) } });
+  const released = new Set(exams.filter((e) => resultsReleased(e)).map((e) => String(e._id)));
+  res.json(attempts.map((a) => (released.has(String(a.examId)) ? a : sealed(a))));
 });
 
 // Submit attempt (Student)
@@ -33,11 +37,13 @@ router.post("/", authMiddleware, roleGuard("student"), async (req, res) => {
     return res.status(400).json({ error: "Exam not available" });
 
   if(exam.adaptive)return res.status(409).json({error:"Use adaptive submission"});
-  if (exam.expiryTime.getTime() + SUBMIT_GRACE_MS < Date.now())
-    return res.status(400).json({ error: "Exam expired" });
-
   if (await Attempt.exists({ examId, studentId: req.user.id }))
     return res.status(409).json({ error: "Already attempted" });
+
+  const sitting = await Sitting.findOne({ examId, studentId: req.user.id });
+  if (!sitting) return res.status(403).json({ error: "Start the exam first" });
+  if (deadline(exam, sitting.startedAt) + SUBMIT_GRACE_MS < Date.now())
+    return res.status(400).json({ error: "Time is up for this exam" });
 
   // Keep only answers to this exam's questions
   const graded = {};
@@ -59,7 +65,9 @@ router.post("/", authMiddleware, roleGuard("student"), async (req, res) => {
       total: exam.questionIds.length,
     });
 
-    res.status(201).json(attempt);
+    res.status(201).json(
+      resultsReleased(exam) ? attempt : { ...sealed(attempt), resultsAt: resultsAt(exam) },
+    );
   } catch (err) {
     // Two submissions at the same moment: the unique index keeps the first
     if (err.code === 11000) {

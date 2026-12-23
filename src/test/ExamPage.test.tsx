@@ -7,6 +7,8 @@ import ExamPage from '../pages/ExamPage';
 const question = { _id: 'q1', question: '2 + 2?', options: ['3', '4'] };
 let submissions: { examId: string; answers: Record<string, number> }[];
 let failSubmit: boolean;
+let started: boolean;
+let sealed: boolean;
 
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status });
 
@@ -14,6 +16,8 @@ beforeEach(() => {
   vi.useFakeTimers();
   submissions = [];
   failSubmit = false;
+  started = true;
+  sealed = false;
   localStorage.clear();
   localStorage.setItem('session', JSON.stringify({
     token: 't',
@@ -21,13 +25,20 @@ beforeEach(() => {
   }));
 
   const expiryTime = new Date(Date.now() + 10_000).toISOString();
-  vi.stubGlobal('fetch', async (_url: string, init: RequestInit) => {
-    if (init.method === 'POST') {
+  vi.stubGlobal('fetch', async (url: string, init: RequestInit) => {
+    if (url.endsWith('/start')) {
+      started = true;
+    } else if (init.method === 'POST') {
       if (failSubmit) throw new TypeError('offline');
       submissions.push(JSON.parse(init.body as string));
       return json({}, 201);
     }
     const done = submissions.length > 0;
+    const paper = { _id: 'e1', title: 'Maths', expiryTime, serverTime: new Date().toISOString() };
+    if (done && sealed) {
+      return json({ ...paper, questionIds: [], attempt: { sealed: true }, resultsAt: expiryTime });
+    }
+    if (!started) return json({ ...paper, questionIds: [], questionCount: 1, attempt: null, notStarted: true });
     return json({
       _id: 'e1',
       title: 'Maths',
@@ -88,4 +99,22 @@ it('says so when submitting fails, and lets the student retry', async () => {
   fireEvent.click(screen.getByText('Submit Exam'));
   await advance(0);
   expect(submissions).toHaveLength(1);
+});
+
+it('shows no questions until the student starts', async () => {
+  started = false;
+  await open();
+  expect(screen.queryByText(/2 \+ 2/)).toBeNull();
+  fireEvent.click(screen.getByText('Start Exam'));
+  await advance(0);
+  expect(screen.getByText(/2 \+ 2/)).toBeInTheDocument();
+});
+
+it('hides the score until results open', async () => {
+  sealed = true;
+  await open();
+  fireEvent.click(screen.getByText('Submit Exam'));
+  await advance(0);
+  expect(screen.getByText('Submitted: Maths')).toBeInTheDocument();
+  expect(screen.queryByText('Correct')).toBeNull();
 });

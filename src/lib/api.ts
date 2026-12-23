@@ -42,29 +42,38 @@ export interface ApiExam { adaptive?:boolean;
   questionIds: string[];
   trainerId: string;
   createdAt: string;
+  startTime?: string;
   expiryTime: string;
+  durationMinutes?: number;
+  practice?: boolean;
   status: 'pending' | 'approved' | 'expired';
 }
 export interface ApiAttempt {
   _id: string;
   examId: string;
   studentId: string | { _id: string; name: string } | null;
-  answers: Record<string, number>;
-  score: number;
-  total: number;
+  // Left out, and sealed set, until the exam closes
+  answers?: Record<string, number>;
+  score?: number;
+  total?: number;
+  sealed?: boolean;
   createdAt: string;
 }
 export interface ApiInvite { _id: string; token: string; createdAt: string; used: boolean }
 
-// correctIndex is missing until the student has submitted
+// correctIndex is missing until the student has submitted and the exam has closed
 export interface ApiExamDetail extends Omit<ApiExam, 'questionIds'> {
   questionIds: { _id: string; question: string; options: string[]; correctIndex?: number }[];
   attempt: ApiAttempt | null;
+  questionCount?: number;
+  notStarted?: boolean;
+  endsAt?: string;
+  resultsAt?: string;
   serverTime: string;
 }
 
 export type QuestionInput = Omit<Question, 'id' | 'trainerId'>;
-export interface ExamInput { adaptive?:boolean; title: string; questionIds: string[]; expiryTime: string }
+export interface ExamInput { adaptive?:boolean; practice?: boolean; startTime?: string; durationMinutes?: number; title: string; questionIds: string[]; expiryTime: string }
 export interface RegisterInput { name: string; email: string; password: string; role: UserRole; inviteToken?: string }
 
 export async function request<T>(method: string, path: string, body?: unknown): Promise<T> {
@@ -95,7 +104,7 @@ export async function request<T>(method: string, path: string, body?: unknown): 
 export const api = {
   // Auth
   login: (email: string, password: string) => request<Session>('POST', '/auth/login', { email, password }),
-  register: (data: RegisterInput) => request<unknown>('POST', '/auth/register', data),
+  register: (data: RegisterInput) => request<{ approved: boolean }>('POST', '/auth/register', data),
 
   // Users
   getUsers: () => request<ApiUser[]>('GET', '/users'),
@@ -111,6 +120,7 @@ export const api = {
   // Exams
   getExams: () => request<ApiExam[]>('GET', '/exams'),
   getExam: (id: string) => request<ApiExamDetail>('GET', `/exams/${id}`),
+  startExam: (id: string) => request<ApiExamDetail>('POST', `/exams/${id}/start`),
   createExam: (data: ExamInput) => request<ApiExam>('POST', '/exams', data),
   approveExam: (id: string) => request<unknown>('PATCH', `/exams/${id}/approve`),
 

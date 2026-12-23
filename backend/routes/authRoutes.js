@@ -4,6 +4,7 @@ import { rateLimit, ipKeyGenerator } from "express-rate-limit";
 import User from "../models/User.js";
 import Invite from "../models/Invite.js";
 import { signToken } from "../middleware/authMiddleware.js";
+import { STUDENT_APPROVAL } from "../config/env.js";
 import { loginSchema, registerSchema } from "../validation.js";
 
 const router = express.Router();
@@ -18,17 +19,39 @@ const loginLimiter = rateLimit({
   message: { error: "Too many failed logins. Try again in 15 minutes." },
 });
 
+// Stops one address from trying a common password on many accounts
+const addressLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  limit: 100,
+  skipSuccessfulRequests: true,
+  message: { error: "Too many failed logins from this network. Try again in 15 minutes." },
+});
+
+// High enough for a whole class registering from one school network
+const registerLimiter = rateLimit({
+  windowMs: 60 * 60 * 1000,
+  limit: 100,
+  message: { error: "Too many new accounts from this network. Try again later." },
+});
+
+const INVITE_DAYS = 7;
+
+// Compared when the account doesn't exist, so the reply takes equally long
+const NO_USER_HASH = bcrypt.hashSync("no such account", 10);
+
 // Login
-router.post("/login", loginLimiter, async (req, res) => {
+router.post("/login", addressLimiter, loginLimiter, async (req, res) => {
   const { email, password } = loginSchema.parse(req.body);
 
-  const user = await User.findOne({ email });
+  // Accounts made before emails were lowercased still match as typed
+  const user = (await User.findOne({ email })) || (await User.findOne({ email: email.toLowerCase() }));
 
-  if (!user || !(await bcrypt.compare(password, user.password))) {
+  const matches = await bcrypt.compare(password, user?.password || NO_USER_HASH);
+  if (!user || !matches) {
     return res.status(401).json({ error: "Invalid credentials" });
   }
 
-  if (user.role === "trainer" && !user.approved) {
+  if (user.role !== "admin" && !user.approved) {
     return res.status(403).json({ error: "Account pending approval" });
   }
 
@@ -44,7 +67,7 @@ router.post("/login", loginLimiter, async (req, res) => {
 });
 
 // Register (students and trainers; an invite approves a trainer immediately)
-router.post("/register", async (req, res) => {
+router.post("/register", registerLimiter, async (req, res) => {
   const { name, email, password, role, inviteToken } = registerSchema.parse(req.body);
 
   if (await User.exists({ email })) {
@@ -57,11 +80,11 @@ router.post("/register", async (req, res) => {
   if (inviteToken && role === "trainer") {
     // Atomic, so one invite can't be used twice
     invite = await Invite.findOneAndUpdate(
-      { token: inviteToken, used: false },
+      { token: inviteToken, used: false, createdAt: { $gt: new Date(Date.now() - INVITE_DAYS * 86400e3) } },
       { used: true }
     );
     if (!invite) {
-      return res.status(400).json({ error: "Invite link is invalid or already used" });
+      return res.status(400).json({ error: "Invite link is invalid, expired or already used" });
     }
   }
 
@@ -71,10 +94,10 @@ router.post("/register", async (req, res) => {
       email,
       password: hashed,
       role,
-      approved: role === "student" || Boolean(invite),
+      approved: role === "student" ? !STUDENT_APPROVAL : Boolean(invite),
     });
 
-    res.status(201).json({ message: "Registered successfully", userId: user._id });
+    res.status(201).json({ message: "Registered successfully", userId: user._id, approved: user.approved });
   } catch (err) {
     if (invite) await Invite.updateOne({ _id: invite._id }, { used: false });
     if (err.code === 11000) {

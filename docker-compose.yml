@@ -1,6 +1,7 @@
 services:
   db:
     image: mongo:7
+    restart: unless-stopped
     volumes: ["examdata:/data/db"]
     healthcheck:
       test: ["CMD","mongosh","--quiet","--eval","db.adminCommand('ping').ok"]
@@ -8,9 +9,13 @@ services:
       retries: 18
   api:
     build: ./backend
+    restart: unless-stopped
     environment:
       MONGO_URI: mongodb://db:27017/assessment
-      EXAM_DEMO: ${EXAM_DEMO:-1}
+      NODE_ENV: production
+      TRUST_PROXY: ${TRUST_PROXY:-1}
+      CORS_ORIGINS: ${CORS_ORIGINS:-}
+      STUDENT_APPROVAL: ${STUDENT_APPROVAL:-0}
       ADMIN_PASSWORD: ${ADMIN_PASSWORD:-}
       JWT_SECRET: ${JWT_SECRET:-}
       LLM_API_KEY: ${LLM_API_KEY:-}
@@ -27,6 +32,8 @@ services:
       retries: 30
   web:
     build: .
+    restart: unless-stopped
+    # Put an HTTPS reverse proxy in front of this before others connect
     ports: ["127.0.0.1:8080:80"]
     depends_on:
       api: {condition: service_healthy}
