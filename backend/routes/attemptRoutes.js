@@ -2,9 +2,9 @@ import express from "express";
 import Attempt from "../models/Attempt.js";
 import Exam from "../models/Exam.js";
 import { authMiddleware, roleGuard } from "../middleware/authMiddleware.js";
-import Sitting from "../models/Sitting.js";
+import Sitting, { handIn, saveAnswers } from "../models/Sitting.js";
 import { deadline, resultsAt, resultsReleased, sealed, SUBMIT_GRACE_MS } from "../exams/policy.js";
-import { attemptSchema } from "../validation.js";
+import { answersSchema, attemptSchema } from "../validation.js";
 
 const router = express.Router();
 
@@ -27,7 +27,34 @@ router.get("/", authMiddleware, async (req, res) => {
   res.json(attempts.map((a) => (released.has(String(a.examId)) ? a : sealed(a))));
 });
 
-// Submit attempt (Student)
+// Keep only answers to this exam's questions
+const relevant = (exam, answers) =>
+  Object.fromEntries(
+    exam.questionIds
+      .map((q) => String(q._id ?? q))
+      .filter((id) => Object.hasOwn(answers, id))
+      .map((id) => [id, answers[id]]),
+  );
+
+// Save answers while the exam is running (Student). Send only what changed since the last save;
+// the reply holds every saved answer, including those from another tab or device.
+router.put("/:examId/answers", authMiddleware, roleGuard("student"), async (req, res) => {
+  const { answers } = answersSchema.parse(req.body);
+  const exam = await Exam.findById(req.params.examId);
+  if (!exam || exam.status !== "approved" || exam.adaptive)
+    return res.status(404).json({ error: "Exam not available" });
+
+  const sitting = await Sitting.findOne({ examId: exam._id, studentId: req.user.id });
+  if (!sitting) return res.status(403).json({ error: "Start the exam first" });
+  if (deadline(exam, sitting.startedAt) + SUBMIT_GRACE_MS < Date.now())
+    return res.status(400).json({ error: "Time is up for this exam" });
+
+  const saved = await saveAnswers(exam._id, req.user.id, relevant(exam, answers));
+  if (!saved) return res.status(409).json({ error: "Already submitted" });
+  res.json({ answers: saved.answers ?? {} });
+});
+
+// Submit attempt (Student). The saved answers are graded, plus any changes sent along.
 router.post("/", authMiddleware, roleGuard("student"), async (req, res) => {
   const { examId, answers } = attemptSchema.parse(req.body);
 
@@ -45,16 +72,9 @@ router.post("/", authMiddleware, roleGuard("student"), async (req, res) => {
   if (deadline(exam, sitting.startedAt) + SUBMIT_GRACE_MS < Date.now())
     return res.status(400).json({ error: "Time is up for this exam" });
 
-  // Keep only answers to this exam's questions
-  const graded = {};
-  let score = 0;
-
-  for (const q of exam.questionIds) {
-    const id = q._id.toString();
-    if (!Object.hasOwn(answers, id)) continue;
-    graded[id] = answers[id];
-    if (answers[id] === q.correctIndex) score++;
-  }
+  const final = await handIn(examId, req.user.id, relevant(exam, answers));
+  const graded = relevant(exam, final.answers ?? {});
+  const score = exam.questionIds.filter((q) => graded[q._id] === q.correctIndex).length;
 
   try {
     const attempt = await Attempt.create({

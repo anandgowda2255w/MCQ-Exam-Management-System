@@ -5,6 +5,8 @@ import { AuthProvider } from '../context/AuthContext';
 import ExamPage from '../pages/ExamPage';
 
 const question = { _id: 'q1', question: '2 + 2?', options: ['3', '4'] };
+let onServer: Record<string, number>;
+let offline: boolean;
 let submissions: { examId: string; answers: Record<string, number> }[];
 let failSubmit: boolean;
 let started: boolean;
@@ -15,6 +17,8 @@ const json = (body: unknown, status = 200) => new Response(JSON.stringify(body),
 beforeEach(() => {
   vi.useFakeTimers();
   submissions = [];
+  onServer = {};
+  offline = false;
   failSubmit = false;
   started = true;
   sealed = false;
@@ -26,11 +30,19 @@ beforeEach(() => {
 
   const expiryTime = new Date(Date.now() + 10_000).toISOString();
   vi.stubGlobal('fetch', async (url: string, init: RequestInit) => {
+    if (offline) throw new TypeError('offline');
+    if (init.method === 'PUT') {
+      if (submissions.length) return json({ error: 'Already submitted' }, 409);
+      Object.assign(onServer, JSON.parse(init.body as string).answers);
+      return json({ answers: onServer });
+    }
     if (url.endsWith('/start')) {
       started = true;
     } else if (init.method === 'POST') {
       if (failSubmit) throw new TypeError('offline');
-      submissions.push(JSON.parse(init.body as string));
+      const { examId, answers } = JSON.parse(init.body as string);
+      if (submissions.length) return json({ error: 'Already attempted' }, 409);
+      submissions.push({ examId, answers: { ...onServer, ...answers } });
       return json({}, 201);
     }
     const done = submissions.length > 0;
@@ -44,6 +56,7 @@ beforeEach(() => {
       title: 'Maths',
       expiryTime,
       serverTime: new Date().toISOString(),
+      savedAnswers: { ...onServer },
       questionIds: [done ? { ...question, correctIndex: 1 } : question],
       attempt: done ? { answers: submissions[0].answers, score: 1, total: 1, createdAt: expiryTime } : null,
     });
@@ -117,4 +130,59 @@ it('hides the score until results open', async () => {
   await advance(0);
   expect(screen.getByText('Submitted: Maths')).toBeInTheDocument();
   expect(screen.queryByText('Correct')).toBeNull();
+});
+
+const otherTabSaved = (answers: Record<string, number>) => {
+  const value = JSON.stringify(answers);
+  localStorage.setItem('answers:s1:e1', value);
+  act(() => { window.dispatchEvent(new StorageEvent('storage', { key: 'answers:s1:e1', newValue: value })); });
+};
+
+it('a tab opened first shows and submits what another tab chose', async () => {
+  await open();
+  fireEvent.click(screen.getByLabelText('A. 3'));
+  await advance(0);
+  otherTabSaved({ q1: 1 });
+  expect(screen.getByLabelText('B. 4')).toBeChecked();
+  await advance(15_000);
+  expect(submissions).toEqual([{ examId: 'e1', answers: { q1: 1 } }]);
+});
+
+it('a stale tab without the change event still leaves the saved answers in place', async () => {
+  await open();
+  onServer = { q1: 1 }; // chosen on another device
+  await advance(15_000);
+  expect(submissions).toEqual([{ examId: 'e1', answers: { q1: 1 } }]);
+});
+
+it('keeps an answer chosen offline and saves it when the network is back', async () => {
+  await open();
+  offline = true;
+  fireEvent.click(screen.getByLabelText('B. 4'));
+  await advance(0);
+  expect(screen.getByText(/saving/)).toBeInTheDocument();
+  offline = false;
+  await advance(5000);
+  expect(onServer).toEqual({ q1: 1 });
+  expect(localStorage.getItem('answers:s1:e1')).toBeNull();
+});
+
+it('keeps trying when the network fails as time runs out', async () => {
+  await open();
+  offline = true;
+  fireEvent.click(screen.getByLabelText('B. 4'));
+  await advance(12_000);
+  expect(submissions).toEqual([]);
+  expect(localStorage.getItem('answers:s1:e1')).toBe('{"q1":1}');
+  offline = false;
+  await advance(6000);
+  expect(submissions).toEqual([{ examId: 'e1', answers: { q1: 1 } }]);
+});
+
+it('shows the result when the exam was handed in elsewhere', async () => {
+  await open();
+  submissions.push({ examId: 'e1', answers: { q1: 1 } });
+  fireEvent.click(screen.getByLabelText('A. 3'));
+  await advance(0);
+  expect(screen.getByText('Result: Maths')).toBeInTheDocument();
 });

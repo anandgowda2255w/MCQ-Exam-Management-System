@@ -7,13 +7,25 @@ import Navbar from '../components/Navbar';
 
 type Answers = Record<string, number>;
 
-const loadAnswers = (key: string): Answers => {
+// Answers the server hasn't confirmed yet. Every tab of this browser shares them
+const loadUnsaved = (key: string): Answers => {
   try {
     return JSON.parse(localStorage.getItem(key) || '{}') || {};
   } catch {
     return {};
   }
 };
+
+// One save or submission at a time, across tabs, so an older answer never lands after a newer one
+let queue: Promise<unknown> = Promise.resolve();
+const inOrder = <T,>(key: string, work: () => Promise<T>): Promise<T> => {
+  if (navigator.locks) return navigator.locks.request(key, work) as Promise<T>;
+  const result = queue.then(work, work);
+  queue = result.catch(() => {});
+  return result;
+};
+
+const statusOf = (e: unknown) => (e instanceof ApiError ? e.status : 0);
 
 const formatTime = (s: number) =>
   [Math.floor(s / 3600), Math.floor(s / 60) % 60, s % 60]
@@ -124,18 +136,60 @@ const ExamForm: React.FC<{
     [endsAt, clockOffset],
   );
 
-  const [answers, setAnswers] = useState<Answers>(() => loadAnswers(storageKey));
+  const [answers, setAnswers] = useState<Answers>(() => ({ ...exam.savedAnswers, ...loadUnsaved(storageKey) }));
+  const [saved, setSaved] = useState(() => Object.keys(loadUnsaved(storageKey)).length === 0);
   const [timeLeft, setTimeLeft] = useState(secondsLeft);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState('');
   const inFlight = useRef(false);
-  const autoSubmitted = useRef(false);
+  const [autoTry, setAutoTry] = useState(0);
+  const lastAutoTry = useRef(-1);
+
+  // Send unsaved answers and pick up those from other tabs and devices
+  const sync = useCallback(() => inOrder(storageKey, async () => {
+    const sent = loadUnsaved(storageKey);
+    try {
+      const { answers: onServer } = await api.saveAnswers(exam._id, sent);
+      const left = Object.fromEntries(
+        Object.entries(loadUnsaved(storageKey)).filter(([id, option]) => sent[id] !== option),
+      );
+      if (Object.keys(left).length) localStorage.setItem(storageKey, JSON.stringify(left));
+      else localStorage.removeItem(storageKey);
+      setAnswers({ ...onServer, ...left });
+      setSaved(Object.keys(left).length === 0);
+    } catch (e) {
+      setSaved(Object.keys(loadUnsaved(storageKey)).length === 0);
+      if (statusOf(e) === 409) return true; // handed in from another tab
+    }
+    return false;
+  }).then(handedIn => { if (handedIn && !inFlight.current) return onSubmitted(); }), [exam._id, storageKey, onSubmitted]);
 
   const choose = (questionId: string, option: number) => {
-    const next = { ...answers, [questionId]: option };
-    setAnswers(next);
-    localStorage.setItem(storageKey, JSON.stringify(next));
+    setAnswers(current => ({ ...current, [questionId]: option }));
+    localStorage.setItem(storageKey, JSON.stringify({ ...loadUnsaved(storageKey), [questionId]: option }));
+    setSaved(false);
+    sync();
   };
+
+  useEffect(() => {
+    const fromOtherTab = (e: StorageEvent) => {
+      if (e.key !== storageKey || !e.newValue) return;
+      const changed = loadUnsaved(storageKey);
+      setAnswers(current => ({ ...current, ...changed }));
+    };
+    const whenVisible = () => { if (document.visibilityState === 'visible') sync(); };
+    const retry = setInterval(() => {
+      if (Object.keys(loadUnsaved(storageKey)).length) sync();
+    }, 5000);
+    sync(); // a save may have finished while the page was loading
+    window.addEventListener('storage', fromOtherTab);
+    document.addEventListener('visibilitychange', whenVisible);
+    return () => {
+      clearInterval(retry);
+      window.removeEventListener('storage', fromOtherTab);
+      document.removeEventListener('visibilitychange', whenVisible);
+    };
+  }, [storageKey, sync]);
 
   const submit = useCallback(async () => {
     if (inFlight.current) return;
@@ -143,19 +197,24 @@ const ExamForm: React.FC<{
     setSubmitting(true);
     setError('');
     try {
-      await api.submitAttempt(exam._id, answers).catch(e => {
-        // 409: an earlier try did reach the server, so just show the result
-        if (!(e instanceof ApiError && e.status === 409)) throw e;
+      await inOrder(storageKey, async () => {
+        // The server grades what it has saved, plus whatever is still unsaved here
+        await api.submitAttempt(exam._id, loadUnsaved(storageKey)).catch(e => {
+          // 409: an earlier try did reach the server, so just show the result
+          if (statusOf(e) !== 409) throw e;
+        });
+        localStorage.removeItem(storageKey);
       });
-      localStorage.removeItem(storageKey);
       await onSubmitted();
     } catch (e) {
-      setError(`Not submitted: ${(e as Error).message}. Your answers are saved on this device.`);
+      const temporary = statusOf(e) === 0 || statusOf(e) >= 500;
+      if (temporary && secondsLeft() === 0) setTimeout(() => setAutoTry(n => n + 1), 5000);
+      setError(`Not submitted: ${(e as Error).message}. Your answers are kept${secondsLeft() === 0 ? '. Trying again…' : ' on this device'}.`);
     } finally {
       inFlight.current = false;
       setSubmitting(false);
     }
-  }, [exam._id, answers, storageKey, onSubmitted]);
+  }, [exam._id, storageKey, onSubmitted, secondsLeft]);
 
   useEffect(() => {
     const interval = setInterval(() => setTimeLeft(secondsLeft()), 1000);
@@ -163,10 +222,10 @@ const ExamForm: React.FC<{
   }, [secondsLeft]);
 
   useEffect(() => {
-    if (timeLeft > 0 || autoSubmitted.current) return;
-    autoSubmitted.current = true;
+    if (timeLeft > 0 || lastAutoTry.current === autoTry) return;
+    lastAutoTry.current = autoTry;
     submit();
-  }, [timeLeft, submit]);
+  }, [timeLeft, submit, autoTry]);
 
   const total = exam.questionIds.length;
   const answered = exam.questionIds.filter(q => answers[q._id] !== undefined).length;
@@ -176,7 +235,7 @@ const ExamForm: React.FC<{
       <Tutor examId={exam._id}/><div className="exam-header">
         <div>
           <h1 style={{ fontSize: '1.25rem', fontWeight: 700, margin: 0 }}>{exam.title}</h1>
-          <span style={{ fontSize: '0.85rem', color: 'hsl(var(--muted-foreground))' }}>{answered} of {total} answered</span>
+          <span style={{ fontSize: '0.85rem', color: 'hsl(var(--muted-foreground))' }}>{answered} of {total} answered · {saved ? 'saved' : 'saving…'}</span>
         </div>
         <div className="exam-timer">⏱ {formatTime(timeLeft)}</div>
       </div>

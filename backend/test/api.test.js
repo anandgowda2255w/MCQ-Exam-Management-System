@@ -352,3 +352,78 @@ test("a real installation shuts out the public demo accounts", async () => {
   assert.ok(await bcrypt.compare("a new password", (await User.findOne({ email: "admin" })).password));
   await User.updateOne({ email: "admin" }, { password: original });
 });
+
+const save = (id, answers, as = "student") => call("PUT", `/attempts/${id}/answers`, { as, body: { answers } });
+const submit = (id, answers = {}, as = "student") => call("POST", "/attempts", { as, body: { examId: id, answers } });
+const stored = async (id) => (await Attempt.findOne({ examId: id })).toObject();
+
+test("a tab that never saw the answers still submits the saved ones", async () => {
+  const { id, q1, q2 } = await approvedExam("Two tabs");
+  await start(id);
+  await save(id, { [q1._id]: 0 }); // the first tab's early choice
+  await save(id, { [q1._id]: 1 }); // corrected in the second tab
+  const reply = await save(id, { [q2._id]: 2 });
+  assert.deepEqual(reply.body.answers, { [q1._id]: 1, [q2._id]: 2 });
+  const { body: page } = await call("GET", `/exams/${id}`, { as: "student" });
+  assert.deepEqual(page.savedAnswers, { [q1._id]: 1, [q2._id]: 2 });
+
+  assert.equal((await submit(id)).status, 201); // the stale tab
+  assert.equal((await submit(id, { [q1._id]: 1 })).status, 409);
+  const { score, total, answers } = await stored(id);
+  assert.deepEqual({ score, total, answers }, { score: 2, total: 2, answers: { [q1._id]: 1, [q2._id]: 2 } });
+});
+
+test("changes that were never saved are graded with the submission", async () => {
+  const { id, q1, q2 } = await approvedExam("Offline");
+  await start(id);
+  await save(id, { [q1._id]: 1, [q2._id]: 0 });
+  await submit(id, { [q2._id]: 2 });
+  assert.equal((await stored(id)).score, 2);
+});
+
+test("an exam can be left blank, and nothing is saved after handing in", async () => {
+  const { id, q1 } = await approvedExam("Blank");
+  await start(id);
+  assert.equal((await submit(id)).status, 201);
+  assert.equal((await save(id, { [q1._id]: 1 })).status, 409);
+  const { score, answers } = await stored(id);
+  assert.deepEqual({ score, answers }, { score: 0, answers: {} });
+});
+
+test("saves and submissions at the same moment make one attempt with every accepted answer", async () => {
+  for (let round = 0; round < 10; round++) {
+    const { id, q1, q2 } = await approvedExam(`Race ${round}`);
+    await start(id);
+    await save(id, { [q1._id]: 1 });
+    const [saved, ...submitted] = await Promise.all([save(id, { [q2._id]: 2 }), submit(id), submit(id)]);
+    assert.deepEqual(submitted.map((r) => r.status).sort(), [201, 409]);
+    assert.equal(await Attempt.countDocuments({ examId: id }), 1);
+    const { answers } = await stored(id);
+    assert.equal(answers[q1._id], 1);
+    // an accepted save is always graded, a refused one never is
+    assert.equal(answers[q2._id], saved.status === 200 ? 2 : undefined);
+  }
+});
+
+test("a submission that stopped halfway can be sent again", async () => {
+  const { id, q1 } = await approvedExam("Interrupted");
+  await start(id);
+  await save(id, { [q1._id]: 1 });
+  await Sitting.updateOne({ examId: id }, { closedAt: new Date() }); // closed, but never graded
+  assert.equal((await submit(id)).status, 201);
+  assert.equal((await stored(id)).score, 1);
+});
+
+test("answers can only be saved by a student sitting the exam, in time, for its questions", async () => {
+  const { id, q1 } = await approvedExam("Rules", { durationMinutes: 10 });
+  assert.equal((await save(id, { [q1._id]: 1 })).status, 403);
+  await start(id);
+  assert.equal((await save(id, { [q1._id]: 1 }, "other")).status, 403);
+  assert.equal((await save(id, { [q1._id]: 1 }, "trainer")).status, 403);
+  assert.equal((await save(id, { [q1._id]: { $gt: 0 } })).status, 400);
+  const odd = await save(id, { "$where": 1, "a.b": 1, [q1._id]: 1 });
+  assert.deepEqual(odd.body.answers, { [q1._id]: 1 });
+  await Sitting.updateOne({ examId: id }, { startedAt: new Date(Date.now() - 12 * 60e3) });
+  assert.equal((await save(id, { [q1._id]: 0 })).status, 400);
+  assert.deepEqual((await Sitting.findOne({ examId: id })).answers, { [q1._id]: 1 });
+});

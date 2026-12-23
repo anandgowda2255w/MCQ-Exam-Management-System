@@ -152,7 +152,7 @@ In the API and the database the teacher role is called `trainer` (for example `"
 - Questions can't be changed after an admin approves an exam that uses them.
 - Teacher invite links work once and expire after 7 days.
 - A database index allows one attempt per student per exam.
-- For fixed exams, answers are saved in the browser as the student works, and submitted automatically when time runs out.
+- For fixed exams, each answer is saved on the server as it is chosen, and the exam is submitted automatically when time runs out. Tabs and devices share the same saved answers, so an old tab cannot replace newer ones. During a network failure, answers wait in the browser and are sent again.
 
 ## API
 

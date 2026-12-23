@@ -48,6 +48,8 @@ jobs:
         run: |
           docker compose build api
           if docker compose run --rm --no-deps api; then exit 1; fi
+      - name: Files only their owner can read still work in the containers
+        run: chmod -R go-rwx backend src public nginx.conf index.html
       - run: docker compose -f docker-compose.yml -f docker-compose.demo.yml up --build -d --wait --wait-timeout 180
       - run: pip install playwright
       - run: CHROME_PATH=$(which google-chrome) python scripts/browser.py

@@ -74,6 +74,7 @@ async function studentView(exam, studentId) {
   return {
     ...view,
     endsAt: new Date(deadline(exam, sitting.startedAt)),
+    savedAnswers: sitting.answers ?? {},
     questionIds: exam.adaptive
       ? []
       : questions.map(({ _id, question, options }) => ({ _id, question, options })),

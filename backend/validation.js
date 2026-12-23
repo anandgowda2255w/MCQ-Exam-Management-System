@@ -57,7 +57,8 @@ export const examSchema = z.object({
     .refine((d) => d > new Date(), "Expiry time must be in the future"),
 }).refine((e) => !e.startTime || e.startTime < e.expiryTime, "The exam must open before it closes");
 
-export const attemptSchema = z.object({
-  examId: objectId,
+export const answersSchema = z.object({
   answers: z.record(z.string(), z.number().int().min(0)),
 });
+
+export const attemptSchema = answersSchema.extend({ examId: objectId });

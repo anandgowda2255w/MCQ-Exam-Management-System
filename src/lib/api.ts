@@ -68,6 +68,7 @@ export interface ApiExamDetail extends Omit<ApiExam, 'questionIds'> {
   questionCount?: number;
   notStarted?: boolean;
   endsAt?: string;
+  savedAnswers?: Record<string, number>;
   resultsAt?: string;
   serverTime: string;
 }
@@ -76,7 +77,7 @@ export type QuestionInput = Omit<Question, 'id' | 'trainerId'>;
 export interface ExamInput { adaptive?:boolean; practice?: boolean; startTime?: string; durationMinutes?: number; title: string; questionIds: string[]; expiryTime: string }
 export interface RegisterInput { name: string; email: string; password: string; role: UserRole; inviteToken?: string }
 
-export async function request<T>(method: string, path: string, body?: unknown): Promise<T> {
+export async function request<T>(method: string, path: string, body?: unknown, timeoutMs?: number): Promise<T> {
   const token = loadSession()?.token;
 
   let res: Response;
@@ -88,6 +89,7 @@ export async function request<T>(method: string, path: string, body?: unknown): 
         ...(token ? { Authorization: `Bearer ${token}` } : {}),
       },
       body: body === undefined ? undefined : JSON.stringify(body),
+      signal: timeoutMs ? AbortSignal.timeout(timeoutMs) : undefined,
     });
   } catch {
     throw new ApiError('Server unavailable', 0);
@@ -126,8 +128,11 @@ export const api = {
 
   // Attempts
   getAttempts: () => request<ApiAttempt[]>('GET', '/attempts'),
+  // Both send only the answers the server hasn't confirmed yet
+  saveAnswers: (examId: string, answers: Record<string, number>) =>
+    request<{ answers: Record<string, number> }>('PUT', `/attempts/${examId}/answers`, { answers }, 10_000),
   submitAttempt: (examId: string, answers: Record<string, number>) =>
-    request<ApiAttempt>('POST', '/attempts', { examId, answers }),
+    request<ApiAttempt>('POST', '/attempts', { examId, answers }, 20_000),
 
   // Invites
   getInvites: () => request<ApiInvite[]>('GET', '/invites'),
